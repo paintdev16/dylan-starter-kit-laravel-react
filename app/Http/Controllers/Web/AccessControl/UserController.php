@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Web\AccessControl;
 
 use App\Actions\AccessControl\CreateUserAction;
+use App\Actions\AccessControl\DeleteUserAction;
 use App\Actions\AccessControl\UpdateUserAction;
 use App\Concerns\RendersAccessControlPage;
 use App\Http\Controllers\Controller;
@@ -11,7 +12,6 @@ use App\Http\Requests\AccessControl\UpdateUserRequest;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Gate;
 use Inertia\Response;
 use Spatie\Permission\Models\Role;
 
@@ -41,11 +41,9 @@ class UserController extends Controller
         return back();
     }
 
-    public function destroy(User $user): RedirectResponse
+    public function destroy(User $user, DeleteUserAction $deleteUser): RedirectResponse
     {
-        Gate::authorize('delete', $user);
-
-        $user->delete();
+        $deleteUser->handle($user);
 
         return back();
     }

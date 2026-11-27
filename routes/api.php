@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AccessControl\UserController;
 use App\Http\Controllers\Api\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Api\Auth\EmailVerificationController;
 use App\Http\Controllers\Api\Auth\PasswordResetController;
@@ -54,6 +55,14 @@ Route::name('api.')->group(function (): void {
     Route::get('user', [AuthenticatedSessionController::class, 'me'])
         ->middleware('auth:sanctum')
         ->name('user');
+
+    Route::middleware(['auth:sanctum', 'can:manage.access'])->prefix('users')->name('users.')->group(function (): void {
+        Route::get('/', [UserController::class, 'index'])->name('index');
+        Route::post('/', [UserController::class, 'store'])->name('store');
+        Route::get('{user}', [UserController::class, 'show'])->whereNumber('user')->name('show');
+        Route::match(['put', 'patch'], '{user}', [UserController::class, 'update'])->whereNumber('user')->name('update');
+        Route::delete('{user}', [UserController::class, 'destroy'])->whereNumber('user')->name('destroy');
+    });
 
     require __DIR__.'/dining.php';
 });

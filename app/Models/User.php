@@ -33,6 +33,8 @@ class User extends Authenticatable implements MustVerifyEmail
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, HasRoles, Notifiable;
 
+    protected string $guard_name = 'web';
+
     public function canSignIn(): bool
     {
         // Temporarily block sign-ins for users with the client role.
