@@ -17,15 +17,60 @@ class DatabaseSeeder extends Seeder
     {
         $this->call(AccessControlSeeder::class);
 
-        $user = User::query()->firstOrCreate(['email' => 'paint@gmail.com'], [
-            'name' => 'Paint',
-            'password' => '123456789',
-        ]);
+        $users = [
+            // Super Admin
+            [
+                'name' => 'Paint',
+                'email' => 'paint@gmail.com',
+                'role' => 'super-admin',
+            ],
 
-        if ($user->wasRecentlyCreated) {
-            $user->forceFill(['email_verified_at' => now()])->save();
+            // Admins
+            [
+                'name' => 'Saul',
+                'email' => 'saul@gmail.com',
+                'role' => 'admin',
+            ],
+            [
+                'name' => 'Cinthia',
+                'email' => 'cinthia@gmail.com',
+                'role' => 'admin',
+            ],
+
+            // Clients
+            [
+                'name' => 'Pepe',
+                'email' => 'client1@gmail.com',
+                'role' => 'client',
+            ],
+            [
+                'name' => 'Rebeca',
+                'email' => 'client2@gmail.com',
+                'role' => 'client',
+            ],
+            [
+                'name' => 'Kelly',
+                'email' => 'client3@gmail.com',
+                'role' => 'client',
+            ],
+        ];
+
+        foreach ($users as $data) {
+            $user = User::query()->firstOrCreate(
+                ['email' => $data['email']],
+                [
+                    'name' => $data['name'],
+                    'password' => '123456789',
+                ]
+            );
+
+            if ($user->wasRecentlyCreated) {
+                $user->forceFill([
+                    'email_verified_at' => now(),
+                ])->save();
+            }
+
+            $user->assignRole($data['role']);
         }
-
-        $user->assignRole('super-admin');
     }
 }

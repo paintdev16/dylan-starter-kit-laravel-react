@@ -4,18 +4,23 @@ namespace App\Providers;
 
 use App\Actions\Fortify\CreateNewUser;
 use App\Actions\Fortify\ResetUserPassword;
+use App\Models\User;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\Messages\MailMessage;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
+use Illuminate\Support\Timebox;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
+use Laravel\Fortify\LoginRateLimiter;
 
 class FortifyServiceProvider extends ServiceProvider
 {
@@ -65,6 +70,34 @@ class FortifyServiceProvider extends ServiceProvider
     {
         Fortify::resetUserPasswordsUsing(ResetUserPassword::class);
         Fortify::createUsersUsing(CreateNewUser::class);
+        Fortify::authenticateUsing(function (Request $request): ?User {
+            $credentials = $request->only(Fortify::username(), 'password');
+            $provider = Auth::guard(config('fortify.guard'))->getProvider();
+
+            return (new Timebox)->call(function (Timebox $timebox) use ($credentials, $provider, $request): ?User {
+                $user = $provider->retrieveByCredentials($credentials);
+
+                if (! $user instanceof User || ! $provider->validateCredentials($user, $credentials)) {
+                    return null;
+                }
+
+                if (! $user->canSignIn()) {
+                    app(LoginRateLimiter::class)->increment($request);
+
+                    throw ValidationException::withMessages([
+                        Fortify::username() => __('auth.client_sign_in_disabled'),
+                    ]);
+                }
+
+                if (config('hashing.rehash_on_login', true)) {
+                    $provider->rehashPasswordIfRequired($user, $credentials);
+                }
+
+                $timebox->returnEarly();
+
+                return $user;
+            }, 200000);
+        });
     }
 
     /**

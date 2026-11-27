@@ -9,6 +9,7 @@ return [
     'confirmed' => 'La confirmación de :attribute no coincide.',
     'current_password' => 'La contraseña actual es incorrecta.',
     'array' => 'El campo :attribute debe ser una lista.',
+    'boolean' => 'El campo :attribute debe ser verdadero o falso.',
     'integer' => 'El campo :attribute debe ser un número entero.',
     'exists' => 'El valor seleccionado para :attribute no es válido.',
     'min' => [
@@ -40,5 +41,8 @@ return [
         'permissions' => 'permisos',
         'display_name' => 'nombre visible',
         'description' => 'descripción',
+        'device_name' => 'nombre del dispositivo',
+        'token' => 'token',
+        'revoke_other_tokens' => 'revocar otros tokens',
     ],
 ];
