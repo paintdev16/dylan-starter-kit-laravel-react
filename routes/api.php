@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\Api\AccessControl\PermissionController;
+use App\Http\Controllers\Api\AccessControl\RoleController;
 use App\Http\Controllers\Api\AccessControl\UserController;
 use App\Http\Controllers\Api\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Api\Auth\EmailVerificationController;
@@ -56,12 +58,30 @@ Route::name('api.')->group(function (): void {
         ->middleware('auth:sanctum')
         ->name('user');
 
-    Route::middleware(['auth:sanctum', 'can:manage.access'])->prefix('users')->name('users.')->group(function (): void {
-        Route::get('/', [UserController::class, 'index'])->name('index');
-        Route::post('/', [UserController::class, 'store'])->name('store');
-        Route::get('{user}', [UserController::class, 'show'])->whereNumber('user')->name('show');
-        Route::match(['put', 'patch'], '{user}', [UserController::class, 'update'])->whereNumber('user')->name('update');
-        Route::delete('{user}', [UserController::class, 'destroy'])->whereNumber('user')->name('destroy');
+    Route::middleware(['auth:sanctum', 'can:manage.access'])->group(function (): void {
+        Route::prefix('users')->name('users.')->group(function (): void {
+            Route::get('/', [UserController::class, 'index'])->name('index');
+            Route::post('/', [UserController::class, 'store'])->name('store');
+            Route::get('{user}', [UserController::class, 'show'])->whereNumber('user')->name('show');
+            Route::match(['put', 'patch'], '{user}', [UserController::class, 'update'])->whereNumber('user')->name('update');
+            Route::delete('{user}', [UserController::class, 'destroy'])->whereNumber('user')->name('destroy');
+        });
+
+        Route::prefix('roles')->name('roles.')->group(function (): void {
+            Route::get('/', [RoleController::class, 'index'])->name('index');
+            Route::post('/', [RoleController::class, 'store'])->name('store');
+            Route::get('{role}', [RoleController::class, 'show'])->whereNumber('role')->name('show');
+            Route::match(['put', 'patch'], '{role}', [RoleController::class, 'update'])->whereNumber('role')->name('update');
+            Route::delete('{role}', [RoleController::class, 'destroy'])->whereNumber('role')->name('destroy');
+        });
+
+        Route::prefix('permissions')->name('permissions.')->group(function (): void {
+            Route::get('/', [PermissionController::class, 'index'])->name('index');
+            Route::post('/', [PermissionController::class, 'store'])->name('store');
+            Route::get('{permission}', [PermissionController::class, 'show'])->whereNumber('permission')->name('show');
+            Route::match(['put', 'patch'], '{permission}', [PermissionController::class, 'update'])->whereNumber('permission')->name('update');
+            Route::delete('{permission}', [PermissionController::class, 'destroy'])->whereNumber('permission')->name('destroy');
+        });
     });
 
     require __DIR__.'/dining.php';
