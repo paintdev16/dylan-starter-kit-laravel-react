@@ -47,12 +47,12 @@ class DiningLedger
     public function write(Closure $operation, bool $lockSettings = true): mixed
     {
         return DB::transaction(function () use ($operation, $lockSettings) {
-            if ($lockSettings) {
-                // SQLite ignores FOR UPDATE. Acquire the write lock before reading the ledger.
-                if (DB::connection()->getDriverName() === 'sqlite') {
-                    DB::table('dining_settings')->where('id', 1)->update(['id' => DB::raw('id')]);
-                }
+            // Acquire SQLite's write lock before reading, including for attendance without tickets.
+            if (DB::connection()->getDriverName() === 'sqlite') {
+                DB::table('dining_settings')->where('id', 1)->update(['id' => DB::raw('id')]);
+            }
 
+            if ($lockSettings) {
                 $settings = DiningSetting::query()->lockForUpdate()->findOrFail(1);
             } else {
                 $settings = DiningSetting::query()->findOrFail(1);
