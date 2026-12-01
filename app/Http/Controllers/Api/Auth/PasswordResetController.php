@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\Auth;
 
+use App\Actions\Auth\RevokeUserSessionsAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\Auth\ForgotPasswordRequest;
 use App\Http\Requests\Api\Auth\ResetPasswordRequest;
@@ -9,7 +10,6 @@ use App\Models\User;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class PasswordResetController extends Controller
@@ -36,18 +36,17 @@ class PasswordResetController extends Controller
     /**
      * Reset the user's password and revoke all existing API tokens.
      */
-    public function reset(ResetPasswordRequest $request): JsonResponse
+    public function reset(ResetPasswordRequest $request, RevokeUserSessionsAction $revokeUserSessions): JsonResponse
     {
         /** @var string $status */
         $status = Password::reset(
             $request->only('email', 'password', 'password_confirmation', 'token'),
-            function (User $user, string $password): void {
+            function (User $user, string $password) use ($revokeUserSessions): void {
                 $user->forceFill([
                     'password' => $password,
-                    'remember_token' => Str::random(60),
                 ])->save();
 
-                $user->tokens()->delete();
+                $revokeUserSessions->handle($user);
 
                 event(new PasswordReset($user));
             },

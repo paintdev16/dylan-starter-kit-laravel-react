@@ -54,12 +54,20 @@ test('authorized user can list, filter, paginate, and view users via API', funct
         ->getJson(route('api.users.index'))
         ->assertOk()
         ->assertJsonCount(3, 'users')
+        ->assertJsonPath('meta.total', 3)
+        ->assertJsonPath('meta.per_page', 15)
         ->assertJsonPath('users.0.name', 'Ana Perez')
         ->assertJsonPath('users.0.roles.0.name', 'admin')
         ->assertJsonStructure([
             'users' => [['id', 'name', 'email', 'email_verified_at', 'roles', 'created_at', 'updated_at']],
+            'meta' => ['current_page', 'last_page', 'per_page', 'total'],
             'roles' => [['id', 'name']],
         ]);
+
+    $this->withToken($token)
+        ->getJson(route('api.users.index', ['search' => '%']))
+        ->assertOk()
+        ->assertJsonCount(0, 'users');
 
     $this->withToken($token)
         ->getJson(route('api.users.index', ['search' => 'carlos@']))

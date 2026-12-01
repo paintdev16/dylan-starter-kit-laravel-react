@@ -1,5 +1,6 @@
-import { Breadcrumbs } from '@/components/breadcrumbs';
 import AppearanceTabs from '@/components/appearance-tabs';
+import { AttendanceCommand } from '@/components/attendance-command';
+import { Breadcrumbs } from '@/components/breadcrumbs';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import type { BreadcrumbItem as BreadcrumbItemType } from '@/types';
 
@@ -14,7 +15,10 @@ export function AppSidebarHeader({
                 <SidebarTrigger className="-ml-1" />
                 <Breadcrumbs breadcrumbs={breadcrumbs} />
             </div>
-            <AppearanceTabs className="shrink-0" />
+            <div className="flex shrink-0 items-center gap-2">
+                <AttendanceCommand />
+                <AppearanceTabs className="shrink-0" />
+            </div>
         </header>
     );
 }

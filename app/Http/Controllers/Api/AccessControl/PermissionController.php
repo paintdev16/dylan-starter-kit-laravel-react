@@ -2,20 +2,22 @@
 
 namespace App\Http\Controllers\Api\AccessControl;
 
+use App\Actions\AccessControl\CreatePermissionAction;
+use App\Actions\AccessControl\DeletePermissionAction;
+use App\Actions\AccessControl\UpdatePermissionAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\AccessControl\StorePermissionRequest;
 use App\Http\Requests\AccessControl\UpdatePermissionRequest;
 use App\Http\Resources\Api\AccessControl\PermissionResource;
-use Illuminate\Database\Eloquent\Builder;
+use App\Support\SqlLike;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Gate;
 use Spatie\Permission\Models\Permission;
 
 class PermissionController extends Controller
 {
     /**
-     * Display a listing of web guard permissions.
+     * Display a paginated listing of web guard permissions.
      */
     public function index(Request $request): JsonResponse
     {
@@ -26,31 +28,20 @@ class PermissionController extends Controller
         $search = $request->string('search')->trim()->value();
 
         if ($search !== '') {
-            $query->where(function (Builder $builder) use ($search): void {
-                $builder->where('name', 'like', "%{$search}%")
-                    ->orWhere('display_name', 'like', "%{$search}%")
-                    ->orWhere('description', 'like', "%{$search}%");
-            });
+            SqlLike::whereAnyContains($query, ['name', 'display_name', 'description'], $search);
         }
 
-        $perPage = $request->integer('per_page');
-
-        if ($perPage > 0) {
-            $paginator = $query->paginate(min($perPage, 100));
-
-            return response()->json([
-                'permissions' => PermissionResource::collection($paginator->getCollection()),
-                'meta' => [
-                    'current_page' => $paginator->currentPage(),
-                    'last_page' => $paginator->lastPage(),
-                    'per_page' => $paginator->perPage(),
-                    'total' => $paginator->total(),
-                ],
-            ]);
-        }
+        $perPage = min(max($request->integer('per_page', 25), 1), 100);
+        $paginator = $query->paginate($perPage);
 
         return response()->json([
-            'permissions' => PermissionResource::collection($query->get()),
+            'permissions' => PermissionResource::collection($paginator->getCollection()),
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+            ],
         ]);
     }
 
@@ -71,16 +62,9 @@ class PermissionController extends Controller
     /**
      * Store a newly created web guard permission.
      */
-    public function store(StorePermissionRequest $request): JsonResponse
+    public function store(StorePermissionRequest $request, CreatePermissionAction $createPermission): JsonResponse
     {
-        $data = $request->validated();
-
-        $permission = Permission::query()->create([
-            'name' => $data['name'],
-            'display_name' => $data['display_name'] ?? null,
-            'description' => $data['description'] ?? null,
-            'guard_name' => 'web',
-        ]);
+        $permission = $createPermission->handle($request->validated(), authorized: true);
 
         return response()->json([
             'message' => 'Permiso creado correctamente.',
@@ -91,24 +75,22 @@ class PermissionController extends Controller
     /**
      * Update the specified permission.
      */
-    public function update(UpdatePermissionRequest $request, Permission $permission): JsonResponse
+    public function update(UpdatePermissionRequest $request, Permission $permission, UpdatePermissionAction $updatePermission): JsonResponse
     {
-        $permission->update($request->validated());
+        $updated = $updatePermission->handle($permission, $request->validated(), authorized: true);
 
         return response()->json([
             'message' => 'Permiso actualizado correctamente.',
-            'permission' => new PermissionResource($permission->fresh()),
+            'permission' => new PermissionResource($updated),
         ]);
     }
 
     /**
      * Remove the specified permission.
      */
-    public function destroy(Permission $permission): JsonResponse
+    public function destroy(Permission $permission, DeletePermissionAction $deletePermission): JsonResponse
     {
-        Gate::authorize('delete', $permission);
-
-        $permission->delete();
+        $deletePermission->handle($permission);
 
         return response()->json([
             'message' => 'Permiso eliminado correctamente.',

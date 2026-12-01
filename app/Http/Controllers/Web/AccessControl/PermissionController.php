@@ -2,13 +2,15 @@
 
 namespace App\Http\Controllers\Web\AccessControl;
 
+use App\Actions\AccessControl\CreatePermissionAction;
+use App\Actions\AccessControl\DeletePermissionAction;
+use App\Actions\AccessControl\UpdatePermissionAction;
 use App\Concerns\RendersAccessControlPage;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\AccessControl\StorePermissionRequest;
 use App\Http\Requests\AccessControl\UpdatePermissionRequest;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Gate;
 use Inertia\Response;
 use Spatie\Permission\Models\Permission;
 
@@ -26,32 +28,23 @@ class PermissionController extends Controller
         ]);
     }
 
-    public function store(StorePermissionRequest $request): RedirectResponse
+    public function store(StorePermissionRequest $request, CreatePermissionAction $createPermission): RedirectResponse
     {
-        $data = $request->validated();
-
-        Permission::query()->create([
-            'name' => $data['name'],
-            'display_name' => $data['display_name'] ?? null,
-            'description' => $data['description'] ?? null,
-            'guard_name' => 'web',
-        ]);
+        $createPermission->handle($request->validated(), authorized: true);
 
         return back();
     }
 
-    public function update(UpdatePermissionRequest $request, Permission $permission): RedirectResponse
+    public function update(UpdatePermissionRequest $request, Permission $permission, UpdatePermissionAction $updatePermission): RedirectResponse
     {
-        $permission->update($request->validated());
+        $updatePermission->handle($permission, $request->validated(), authorized: true);
 
         return back();
     }
 
-    public function destroy(Permission $permission): RedirectResponse
+    public function destroy(Permission $permission, DeletePermissionAction $deletePermission): RedirectResponse
     {
-        Gate::authorize('delete', $permission);
-
-        $permission->delete();
+        $deletePermission->handle($permission);
 
         return back();
     }

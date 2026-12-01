@@ -9,7 +9,25 @@ export type User = {
     [key: string]: unknown;
 };
 
+export type DiningPermissions = {
+    canViewPensioners: boolean;
+    canCreatePensioners: boolean;
+    canUpdatePensioners: boolean;
+    canEnrollBiometrics: boolean;
+    canRegisterAttendance: boolean;
+    canUseIdentification: boolean;
+    canViewConsumptions: boolean;
+    canViewPayments: boolean;
+    canViewAttendances: boolean;
+    canViewCash: boolean;
+    canOperateCash: boolean;
+    canManageCash: boolean;
+    canViewReports: boolean;
+    canManageSettings: boolean;
+};
+
 export type Auth = {
     user: User;
     canManageAccess: boolean;
+    dining: DiningPermissions;
 };

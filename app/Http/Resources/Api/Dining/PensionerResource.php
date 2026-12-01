@@ -13,6 +13,8 @@ class PensionerResource extends PensionerSummaryResource
     {
         return [
             ...parent::toArray($request),
+            'dni' => $this->dni,
+            'fingerprint_enrolled' => $this->fingerprint_enrolled,
             'user_id' => $this->user_id,
             'phone' => $this->phone,
             'temporary_profile' => $this->temporary_profile,

@@ -2,8 +2,16 @@
 
 namespace App\Http\Requests\Api\Dining;
 
+use App\Services\Dining\DiningAccess;
+
 class PensionerIndexRequest extends DiningRequest
 {
+    public function authorize(): bool
+    {
+        return (! $this->has('fingerprint_enrolled') && $this->input('filter') !== 'enrolled')
+            || DiningAccess::canViewFingerprint($this->operator());
+    }
+
     /** @return array<string, list<string>> */
     public function rules(): array
     {

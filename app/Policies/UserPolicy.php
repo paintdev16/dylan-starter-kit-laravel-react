@@ -5,6 +5,7 @@ namespace App\Policies;
 use App\Concerns\NormalizesAccessControlIds;
 use App\Models\User;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Database\Eloquent\Model;
 use Spatie\Permission\Models\Role;
 
 class UserPolicy
@@ -16,7 +17,7 @@ class UserPolicy
      */
     public function create(User $actor, mixed $roleIds = []): bool
     {
-        return $actor->can('manage.access') && $this->canAssignRoles($actor, $roleIds);
+        return $actor->canAny(['manage.access', 'users.create']) && $this->canAssignRoles($actor, $roleIds);
     }
 
     /**
@@ -24,7 +25,7 @@ class UserPolicy
      */
     public function update(User $actor, User $target, mixed $roleIds = []): Response|bool
     {
-        if (! $actor->can('manage.access')) {
+        if (! $actor->canAny(['manage.access', 'users.update'])) {
             return false;
         }
 
@@ -32,7 +33,7 @@ class UserPolicy
             return false;
         }
 
-        if (! $actor->hasRole('super-admin') && $target->hasRole('super-admin')) {
+        if (! $actor->hasRole('super-admin') && $target->hasAnyRole(['super-admin', 'admin'])) {
             return false;
         }
 
@@ -52,20 +53,24 @@ class UserPolicy
      */
     public function delete(User $actor, User $target): Response|bool
     {
-        if (! $actor->can('manage.access')) {
+        if (! $actor->canAny(['manage.access', 'users.delete'])) {
             return false;
         }
 
-        if (! $actor->hasRole('super-admin') && $target->hasRole('super-admin')) {
+        if ($actor->is($target)) {
+            if ($this->isLastSuperAdmin($target)) {
+                return Response::deny('El sistema debe conservar al menos un superadministrador.');
+            }
+
+            return Response::deny('No puedes eliminar tu propia cuenta aquí.');
+        }
+
+        if (! $actor->hasRole('super-admin') && $target->hasAnyRole(['super-admin', 'admin'])) {
             return false;
         }
 
         if ($this->isLastSuperAdmin($target)) {
             return Response::deny('El sistema debe conservar al menos un superadministrador.');
-        }
-
-        if ($actor->is($target)) {
-            return Response::deny('No puedes eliminar tu propia cuenta aquí.');
         }
 
         return true;
@@ -87,6 +92,7 @@ class UserPolicy
         }
 
         $roles = Role::query()
+            ->with('permissions:id,name')
             ->where('guard_name', 'web')
             ->whereIn('id', $ids)
             ->get(['id', 'name']);
@@ -95,7 +101,19 @@ class UserPolicy
             return false;
         }
 
-        return $actor->hasRole('super-admin') || ! $roles->contains('name', 'super-admin');
+        if ($actor->hasRole('super-admin')) {
+            return true;
+        }
+
+        return $roles->every(function (Role $role) use ($actor): bool {
+            if (in_array($role->name, ['super-admin', 'admin'], true)) {
+                return false;
+            }
+
+            return $role->permissions->every(
+                static fn (Model $permission): bool => $actor->can((string) $permission->getAttribute('name')),
+            );
+        });
     }
 
     /**
@@ -123,7 +141,7 @@ class UserPolicy
     /**
      * Determine whether the target user is the only super-admin in the system.
      */
-    private function isLastSuperAdmin(User $target): bool
+    public static function isLastSuperAdmin(User $target): bool
     {
         return $target->hasRole('super-admin')
             && ! User::role('super-admin', 'web')->whereKeyNot($target->getKey())->exists();

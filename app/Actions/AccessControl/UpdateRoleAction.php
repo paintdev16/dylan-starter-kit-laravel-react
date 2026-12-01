@@ -14,9 +14,11 @@ class UpdateRoleAction
      *
      * @param  array<string, mixed>  $data
      */
-    public function handle(Role $role, array $data): Role
+    public function handle(Role $role, array $data, bool $authorized = false): Role
     {
-        Gate::authorize('update', [$role, $data['name'] ?? null, $data['permissions'] ?? null]);
+        if (! $authorized) {
+            Gate::authorize('update', [$role, $data['name'] ?? null, $data['permissions'] ?? null]);
+        }
 
         return DB::transaction(function () use ($role, $data): Role {
             $role->update([

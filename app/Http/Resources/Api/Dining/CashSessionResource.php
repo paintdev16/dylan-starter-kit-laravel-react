@@ -27,7 +27,7 @@ class CashSessionResource extends JsonResource
             'expected_tickets' => $this->expected_tickets,
             'expected_ticket_amount_cents' => $this->expected_ticket_amount_cents,
             'movement_count' => $this->whenCounted('movements'),
-            'last_audit' => $this->lastAudit === null ? null : new CashAuditResource($this->lastAudit),
+            'last_audit' => $this->whenLoaded('lastAudit', fn (): ?CashAuditResource => $this->lastAudit === null ? null : new CashAuditResource($this->lastAudit)),
         ];
     }
 }

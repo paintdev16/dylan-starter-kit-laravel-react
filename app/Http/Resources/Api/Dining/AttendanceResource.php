@@ -12,14 +12,24 @@ use Illuminate\Http\Resources\Json\JsonResource;
 /** @mixin Attendance */
 class AttendanceResource extends JsonResource
 {
+    protected bool $confirmation = false;
+
+    protected bool $directory = false;
+
+    public static function forConfirmation(Attendance $attendance): self
+    {
+        $resource = new self($attendance);
+        $resource->confirmation = true;
+
+        return $resource;
+    }
+
     /** @return array<int|string, mixed> */
     public function toArray(Request $request): array
     {
         $user = $request->user();
-        $confirmation = $request->routeIs('api.attendances.store', 'api.attendances.by-key');
-        $directory = $request->routeIs('api.pensioners.show');
-        $consumptions = $confirmation || ($user instanceof User && DiningAccess::allows($user, 'consumptions.view'));
-        $payments = $confirmation || (! $directory && $user instanceof User && DiningAccess::allows($user, 'payments.view'));
+        $consumptions = $this->confirmation || ($user instanceof User && DiningAccess::allows($user, 'consumptions.view'));
+        $payments = $this->confirmation || (! $this->directory && $user instanceof User && DiningAccess::allows($user, 'payments.view'));
 
         return [
             'id' => $this->id,
@@ -36,20 +46,20 @@ class AttendanceResource extends JsonResource
                 'breakfasts' => $this->breakfasts,
                 'lunches' => $this->lunches,
                 'consumption_cents' => $this->consumption_cents,
-                'items' => AttendanceItemResource::collection($this->items),
+                'items' => AttendanceItemResource::collection($this->whenLoaded('items')),
             ]),
             $this->mergeWhen($payments, fn (): array => [
                 'cash_session_id' => $this->cash_session_id,
                 'tickets_count' => $this->tickets_count,
                 'ticket_unit_cents' => $this->ticket_unit_cents,
                 'ticket_amount_cents' => $this->ticket_amount_cents,
-                'movement_code' => $this->ticketMovement?->code,
+                'movement_code' => $this->whenLoaded('ticketMovement', fn (): ?string => $this->ticketMovement?->code),
             ]),
-            $this->mergeWhen($confirmation || ($consumptions && $payments), fn (): array => [
+            $this->mergeWhen($this->confirmation || ($consumptions && $payments), fn (): array => [
                 'balance_before_cents' => $this->balance_before_cents,
                 'balance_after_cents' => $this->balance_after_cents,
             ]),
-            'idempotency_key' => $this->when($confirmation, $this->idempotency_key),
+            'idempotency_key' => $this->when($this->confirmation, $this->idempotency_key),
         ];
     }
 }

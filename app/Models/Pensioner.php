@@ -2,13 +2,23 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
+#[Fillable([
+    'user_id',
+    'dni',
+    'full_name',
+    'phone',
+    'active',
+    'fingerprint_enrolled',
+    'temporary_profile',
+])]
 class Pensioner extends Model
 {
     public const MAX_ID = 4_294_967_295;
-
-    protected $guarded = [];
 
     protected static function booted(): void
     {
@@ -46,5 +56,23 @@ class Pensioner extends Model
     public static function codeFor(int $id): string
     {
         return 'P-'.$id;
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    /** @return HasMany<Attendance, $this> */
+    public function attendances(): HasMany
+    {
+        return $this->hasMany(Attendance::class);
+    }
+
+    /** @return HasMany<CashMovement, $this> */
+    public function cashMovements(): HasMany
+    {
+        return $this->hasMany(CashMovement::class);
     }
 }

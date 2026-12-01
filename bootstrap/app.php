@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\AuthorizeDining;
+use App\Http\Middleware\EnsureUserCanSignIn;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
 use Illuminate\Foundation\Application;
@@ -9,7 +10,6 @@ use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
-use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\Response;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -22,6 +22,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
         $middleware->prependToPriorityList(SubstituteBindings::class, AuthorizeDining::class);
+        $middleware->prependToPriorityList(AuthorizeDining::class, EnsureUserCanSignIn::class);
 
         $middleware->web(append: [
             HandleAppearance::class,
@@ -39,15 +40,7 @@ return Application::configure(basePath: dirname(__DIR__))
                 return $response;
             }
 
-            $status = $response->getStatusCode();
-
-            if (in_array($status, [403, 404], true) || (! app()->environment(['local', 'testing']) && in_array($status, [500, 503], true))) {
-                return Inertia::render('error-page', ['status' => $status])
-                    ->toResponse($request)
-                    ->setStatusCode($status);
-            }
-
-            if ($status === 419) {
+            if ($response->getStatusCode() === 419) {
                 return back()->with([
                     'message' => 'La página expiró, por favor inténtalo de nuevo.',
                 ]);

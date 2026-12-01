@@ -9,6 +9,7 @@ use App\Models\User;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Str;
+use Laravel\Fortify\Features;
 
 class RegisteredUserController extends Controller
 {
@@ -17,6 +18,7 @@ class RegisteredUserController extends Controller
      */
     public function store(RegisterRequest $request): JsonResponse
     {
+        abort_unless(Features::enabled(Features::registration()), 404);
         $user = User::query()->create([
             'name' => $request->string('name')->trim()->value(),
             'email' => $request->string('email')->value(),

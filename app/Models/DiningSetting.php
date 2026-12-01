@@ -2,12 +2,17 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
+#[Fillable([
+    'ticket_value_cents',
+    'breakfast_price_cents',
+    'lunch_price_cents',
+    'updated_by',
+])]
 class DiningSetting extends Model
 {
-    protected $guarded = [];
-
     /** @return array<string, string> */
     protected function casts(): array
     {

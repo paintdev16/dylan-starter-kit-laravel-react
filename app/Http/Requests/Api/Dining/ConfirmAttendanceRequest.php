@@ -2,26 +2,30 @@
 
 namespace App\Http\Requests\Api\Dining;
 
+use App\Enums\Dining\AttendanceSource;
+use App\Enums\Dining\MealType;
+use App\Enums\Dining\MenuType;
 use App\Models\Pensioner;
 use App\Services\Dining\DiningLedger;
 use App\Services\Dining\RegisterAttendance;
+use Illuminate\Validation\Rule;
 
 /** @phpstan-import-type Item from RegisterAttendance */
 class ConfirmAttendanceRequest extends DiningRequest
 {
-    /** @return array<string, list<string>> */
+    /** @return array<string, array<int, mixed>> */
     public function rules(): array
     {
         return [
             'idempotency_key' => ['required', 'uuid'],
             'pensioner_id' => ['required', 'integer', 'min:1', 'max:'.Pensioner::MAX_ID],
-            'source' => ['required', 'in:global_search,manual_search,biometric_match'],
+            'source' => ['required', Rule::in(AttendanceSource::values())],
             'items' => ['sometimes', 'array', 'list', 'max:50'],
             'items.*' => ['required', 'array:meal,menu_type,portions,unit_price_cents'],
-            'items.*.meal' => ['required', 'in:breakfast,lunch'],
-            'items.*.menu_type' => ['required', 'in:economic,special'],
+            'items.*.meal' => ['required', Rule::in(MealType::values())],
+            'items.*.menu_type' => ['required', Rule::in(MenuType::values())],
             'items.*.portions' => ['required', 'integer', 'min:1', 'max:'.DiningLedger::MAX_QUANTITY],
-            'items.*.unit_price_cents' => ['nullable', 'required_if:items.*.menu_type,special', 'integer', 'min:1', 'max:'.DiningLedger::MAX_PRICE_CENTS],
+            'items.*.unit_price_cents' => ['nullable', 'required_if:items.*.menu_type,'.MenuType::Special->value, 'integer', 'min:1', 'max:'.DiningLedger::MAX_PRICE_CENTS],
             'tickets_count' => ['sometimes', 'integer', 'min:0', 'max:'.DiningLedger::MAX_QUANTITY],
             'picked_up_by' => ['nullable', 'string', 'between:2,255'],
         ];

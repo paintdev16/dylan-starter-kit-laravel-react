@@ -1,5 +1,15 @@
 import { Link, usePage } from '@inertiajs/react';
-import { BookOpen, FolderGit2, LayoutGrid, ShieldCheck } from 'lucide-react';
+import {
+    BarChart3,
+    BookOpen,
+    ClipboardCheck,
+    FolderGit2,
+    LayoutGrid,
+    ShieldCheck,
+    SlidersHorizontal,
+    Users,
+    Wallet,
+} from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavFooter } from '@/components/nav-footer';
 import { NavMain } from '@/components/nav-main';
@@ -14,20 +24,12 @@ import {
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
 import { accessControl, dashboard } from '@/routes';
+import { index as attendancesIndex } from '@/routes/dining/attendances';
+import { index as cashIndex } from '@/routes/dining/cash';
+import { index as pensionersIndex } from '@/routes/dining/pensioners';
+import { index as reportsIndex } from '@/routes/dining/reports';
+import { edit as diningSettingsEdit } from '@/routes/dining/settings';
 import type { NavItem } from '@/types';
-
-const mainNavItems: NavItem[] = [
-    {
-        title: 'Panel principal',
-        href: dashboard(),
-        icon: LayoutGrid,
-    },
-    {
-        title: 'Control de acceso',
-        href: accessControl(),
-        icon: ShieldCheck,
-    },
-];
 
 const footerNavItems: NavItem[] = [
     {
@@ -44,6 +46,69 @@ const footerNavItems: NavItem[] = [
 
 export function AppSidebar() {
     const { auth } = usePage().props;
+    const dining = auth.dining;
+
+    const mainNavItems: NavItem[] = [
+        {
+            title: 'Panel principal',
+            href: dashboard(),
+            icon: LayoutGrid,
+        },
+        ...(dining?.canViewAttendances
+            ? [
+                  {
+                      title: 'Atenciones',
+                      href: attendancesIndex(),
+                      icon: ClipboardCheck,
+                  },
+              ]
+            : []),
+        ...(dining?.canViewPensioners
+            ? [
+                  {
+                      title: 'Pensionistas',
+                      href: pensionersIndex(),
+                      icon: Users,
+                  },
+              ]
+            : []),
+        ...(dining?.canViewCash
+            ? [
+                  {
+                      title: 'Caja',
+                      href: cashIndex(),
+                      icon: Wallet,
+                  },
+              ]
+            : []),
+        ...(dining?.canViewReports
+            ? [
+                  {
+                      title: 'Reportes',
+                      href: reportsIndex(),
+                      icon: BarChart3,
+                  },
+              ]
+            : []),
+        ...(dining?.canManageSettings
+            ? [
+                  {
+                      title: 'Tarifas',
+                      href: diningSettingsEdit(),
+                      icon: SlidersHorizontal,
+                  },
+              ]
+            : []),
+        ...(auth.canManageAccess
+            ? [
+                  {
+                      title: 'Control de acceso',
+                      href: accessControl(),
+                      icon: ShieldCheck,
+                  },
+              ]
+            : []),
+    ];
 
     return (
         <Sidebar
@@ -64,13 +129,7 @@ export function AppSidebar() {
             </SidebarHeader>
 
             <SidebarContent>
-                <NavMain
-                    items={mainNavItems.filter(
-                        (item) =>
-                            item.title !== 'Control de acceso' ||
-                            auth.canManageAccess,
-                    )}
-                />
+                <NavMain items={mainNavItems} />
             </SidebarContent>
 
             <SidebarFooter>

@@ -38,6 +38,9 @@ test('users can register via API and receive a working Sanctum bearer token', fu
 
     $token = $response->json('token');
 
+    expect($token)->toContain('|'.config('sanctum.token_prefix'));
+    expect(config('sanctum.expiration'))->toBeInt()->toBeGreaterThan(0);
+
     $this->withToken($token)
         ->getJson(route('api.auth.me'))
         ->assertOk()

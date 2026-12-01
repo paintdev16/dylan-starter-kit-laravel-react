@@ -2,21 +2,26 @@
 
 namespace App\Actions\AccessControl;
 
+use App\Actions\Auth\RevokeUserSessionsAction;
 use App\Models\User;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
 class DeleteUserAction
 {
+    public function __construct(
+        private RevokeUserSessionsAction $revokeUserSessions,
+        private SuperAdminGuard $superAdminGuard,
+    ) {}
+
     /**
-     * Authorize, revoke API tokens, and delete the target user.
+     * Authorize, revoke API tokens and sessions, and delete the target user.
      */
     public function handle(User $user): void
     {
         Gate::authorize('delete', $user);
 
-        DB::transaction(function () use ($user): void {
-            $user->tokens()->delete();
+        $this->superAdminGuard->transaction($user, retainsSuperAdmin: false, operation: function () use ($user): void {
+            $this->revokeUserSessions->handle($user, rotateRememberToken: false);
             $user->delete();
         });
     }

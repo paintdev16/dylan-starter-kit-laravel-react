@@ -2,6 +2,9 @@
 
 namespace App\Services\Dining;
 
+use App\Enums\Dining\CashMovementType;
+use App\Enums\Dining\CashSessionStatus;
+use App\Exceptions\DiningConflictException;
 use App\Models\CashAudit;
 use App\Models\CashSession;
 use App\Models\DiningSetting;
@@ -14,19 +17,21 @@ class CashLedger
     public function open(User $operator, int $cash): CashSession
     {
         return $this->ledger->write(function () use ($operator, $cash): CashSession {
-            abort_if($this->ledger->openSession() !== null, 409, 'Ya hay un turno de Caja abierto.');
+            if ($this->ledger->openSession() !== null) {
+                throw new DiningConflictException('Ya hay un turno de Caja abierto.', 'cash');
+            }
 
             $now = DiningLedger::now();
             $session = CashSession::query()->create([
                 'open_slot' => 0,
-                'status' => 'open',
+                'status' => CashSessionStatus::Open->value,
                 'opened_by' => $operator->id,
                 'opened_by_name' => $operator->name,
                 'opened_at' => $now->utc(),
                 'opening_cash_cents' => $cash,
                 'expected_cash_cents' => $cash,
             ]);
-            $this->ledger->recordMovement($session, $operator, $now, 'opening', 'Apertura de caja · Turno #'.$session->id, $cash);
+            $this->ledger->recordMovement($session, $operator, $now, CashMovementType::Opening->value, 'Apertura de caja · Turno #'.$session->id, $cash);
 
             DiningVersions::advance(DiningVersions::CASH);
 
@@ -35,11 +40,16 @@ class CashLedger
     }
 
     /** @return array{CashSession, CashAudit} */
-    public function audit(User $operator, ?int $countedTickets, int $countedCash, bool $close = false): array
+    public function audit(User $operator, int $cashSessionId, ?int $countedTickets, int $countedCash, bool $close = false): array
     {
-        return $this->ledger->write(function (DiningSetting $settings) use ($operator, $countedTickets, $countedCash, $close): array {
+        return $this->ledger->write(function (DiningSetting $settings) use ($operator, $cashSessionId, $countedTickets, $countedCash, $close): array {
             $session = $this->ledger->openSession();
-            abort_if($session === null, 409, 'La Caja está cerrada.');
+            if ($session === null) {
+                throw new DiningConflictException('La Caja está cerrada.', 'cash');
+            }
+            if ($session->id !== $cashSessionId) {
+                throw new DiningConflictException('El turno de Caja ya no coincide con el turno abierto actual.', 'cash');
+            }
 
             $now = DiningLedger::now();
             $count = $countedTickets ?? $session->expected_tickets;
@@ -65,13 +75,13 @@ class CashLedger
             if ($close) {
                 $session->update([
                     'open_slot' => $session->id,
-                    'status' => 'closed',
+                    'status' => CashSessionStatus::Closed->value,
                     'closed_by' => $operator->id,
                     'closed_by_name' => $operator->name,
                     'closed_at' => $now->utc(),
                 ]);
                 $this->ledger->recordMovement(
-                    $session, $operator, $now, 'closing', 'Cierre y arqueo de caja · Turno #'.$session->id, $session->expected_cash_cents,
+                    $session, $operator, $now, CashMovementType::Closing->value, 'Cierre y balance de caja · Turno #'.$session->id, $session->expected_cash_cents,
                 );
             }
 

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api\Auth;
 
+use App\Actions\AccessControl\SuperAdminGuard;
+use App\Actions\Auth\RevokeUserSessionsAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\Auth\DeleteAccountRequest;
 use App\Http\Requests\Api\Auth\UpdatePasswordRequest;
@@ -9,6 +11,8 @@ use App\Http\Requests\Api\Auth\UpdateProfileRequest;
 use App\Http\Resources\Api\Auth\UserResource;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Auth;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class ProfileController extends Controller
 {
@@ -48,8 +52,10 @@ class ProfileController extends Controller
     /**
      * Update the authenticated user's password.
      */
-    public function updatePassword(UpdatePasswordRequest $request): JsonResponse
-    {
+    public function updatePassword(
+        UpdatePasswordRequest $request,
+        RevokeUserSessionsAction $revokeUserSessions,
+    ): JsonResponse {
         $user = $request->user();
 
         if (! $user instanceof User) {
@@ -61,10 +67,18 @@ class ProfileController extends Controller
         ]);
 
         if ($request->boolean('revoke_other_tokens', true)) {
-            if ($request->bearerToken() !== null) {
-                $user->tokens()->whereKeyNot($user->currentAccessToken()->id)->delete();
+            $currentToken = $request->user()?->currentAccessToken();
+
+            if ($request->bearerToken() !== null && $currentToken instanceof PersonalAccessToken) {
+                $revokeUserSessions->handle(
+                    $user,
+                    exceptTokenId: $currentToken->id,
+                );
             } else {
-                $user->tokens()->delete();
+                $revokeUserSessions->handle(
+                    $user,
+                    exceptSessionId: $request->hasSession() ? $request->session()->getId() : null,
+                );
             }
         }
 
@@ -76,16 +90,31 @@ class ProfileController extends Controller
     /**
      * Delete the authenticated user's account and revoke all tokens.
      */
-    public function destroy(DeleteAccountRequest $request): JsonResponse
-    {
+    public function destroy(
+        DeleteAccountRequest $request,
+        RevokeUserSessionsAction $revokeUserSessions,
+        SuperAdminGuard $superAdminGuard,
+    ): JsonResponse {
         $user = $request->user();
 
         if (! $user instanceof User) {
             abort(401);
         }
 
-        $user->tokens()->delete();
-        $user->delete();
+        $superAdminGuard->transaction($user, retainsSuperAdmin: false, operation: function () use ($request, $user, $revokeUserSessions): void {
+            if ($request->bearerToken() === null) {
+                Auth::guard('web')->logout();
+            }
+
+            $revokeUserSessions->handle($user, rotateRememberToken: false);
+
+            $user->delete();
+        });
+
+        if ($request->bearerToken() === null && $request->hasSession()) {
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+        }
 
         return response()->json([
             'message' => 'Cuenta eliminada correctamente.',

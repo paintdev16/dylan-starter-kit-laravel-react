@@ -22,21 +22,21 @@ class UserController extends Controller
     public function index(Request $request): Response
     {
         return $this->renderAccessControlPage($request, 'users', [
-            'users' => User::query()->with('roles:id,name')->orderBy('name')->get(['id', 'name', 'email']),
+            'users' => User::query()->with('roles:id,name')->orderBy('name')->limit(200)->get(['id', 'name', 'email']),
             'roles' => Role::query()->where('guard_name', 'web')->orderBy('name')->get(['id', 'name']),
         ]);
     }
 
     public function store(StoreUserRequest $request, CreateUserAction $createUser): RedirectResponse
     {
-        $createUser->handle($request->validated());
+        $createUser->handle($request->validated(), authorized: true);
 
         return back();
     }
 
     public function update(UpdateUserRequest $request, User $user, UpdateUserAction $updateUser): RedirectResponse
     {
-        $updateUser->handle($user, $request->validated());
+        $updateUser->handle($user, $request->validated(), authorized: true);
 
         return back();
     }

@@ -9,6 +9,7 @@ use App\Http\Requests\AccessControl\StoreRoleRequest;
 use App\Http\Requests\AccessControl\UpdateRoleRequest;
 use App\Http\Resources\Api\AccessControl\PermissionResource;
 use App\Http\Resources\Api\AccessControl\RoleResource;
+use App\Support\SqlLike;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -18,7 +19,7 @@ use Spatie\Permission\Models\Role;
 class RoleController extends Controller
 {
     /**
-     * Display a listing of web guard roles and available permissions.
+     * Display a paginated listing of web guard roles and available permissions.
      */
     public function index(Request $request): JsonResponse
     {
@@ -30,7 +31,7 @@ class RoleController extends Controller
         $search = $request->string('search')->trim()->value();
 
         if ($search !== '') {
-            $query->where('name', 'like', "%{$search}%");
+            SqlLike::whereAnyContains($query, ['name'], $search);
         }
 
         $permissions = Permission::query()
@@ -38,25 +39,17 @@ class RoleController extends Controller
             ->orderBy('name')
             ->get();
 
-        $perPage = $request->integer('per_page');
-
-        if ($perPage > 0) {
-            $paginator = $query->paginate(min($perPage, 100));
-
-            return response()->json([
-                'roles' => RoleResource::collection($paginator->getCollection()),
-                'meta' => [
-                    'current_page' => $paginator->currentPage(),
-                    'last_page' => $paginator->lastPage(),
-                    'per_page' => $paginator->perPage(),
-                    'total' => $paginator->total(),
-                ],
-                'permissions' => PermissionResource::collection($permissions),
-            ]);
-        }
+        $perPage = min(max($request->integer('per_page', 25), 1), 100);
+        $paginator = $query->paginate($perPage);
 
         return response()->json([
-            'roles' => RoleResource::collection($query->get()),
+            'roles' => RoleResource::collection($paginator->getCollection()),
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+            ],
             'permissions' => PermissionResource::collection($permissions),
         ]);
     }
@@ -82,7 +75,7 @@ class RoleController extends Controller
      */
     public function store(StoreRoleRequest $request, CreateRoleAction $createRole): JsonResponse
     {
-        $role = $createRole->handle($request->validated());
+        $role = $createRole->handle($request->validated(), authorized: true);
         $role->loadMissing('permissions:id,name,display_name');
 
         return response()->json([
@@ -96,7 +89,7 @@ class RoleController extends Controller
      */
     public function update(UpdateRoleRequest $request, Role $role, UpdateRoleAction $updateRole): JsonResponse
     {
-        $updatedRole = $updateRole->handle($role, $request->validated());
+        $updatedRole = $updateRole->handle($role, $request->validated(), authorized: true);
         $updatedRole->loadMissing('permissions:id,name,display_name');
 
         return response()->json([

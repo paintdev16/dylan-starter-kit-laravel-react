@@ -14,9 +14,11 @@ class CreateUserAction
      *
      * @param  array<string, mixed>  $data
      */
-    public function handle(array $data): User
+    public function handle(array $data, bool $authorized = false): User
     {
-        Gate::authorize('create', [User::class, $data['roles'] ?? null]);
+        if (! $authorized) {
+            Gate::authorize('create', [User::class, $data['roles'] ?? null]);
+        }
 
         return DB::transaction(function () use ($data): User {
             $user = User::query()->create([

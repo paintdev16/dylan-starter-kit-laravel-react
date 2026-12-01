@@ -50,7 +50,9 @@ return [
     |
     */
 
-    'expiration' => null,
+    'expiration' => is_numeric($expiration = env('SANCTUM_EXPIRATION', 10080))
+        ? (int) $expiration
+        : null,
 
     /*
     |--------------------------------------------------------------------------
@@ -65,7 +67,7 @@ return [
     |
     */
 
-    'token_prefix' => env('SANCTUM_TOKEN_PREFIX', ''),
+    'token_prefix' => (string) env('SANCTUM_TOKEN_PREFIX', 'dsk_'),
 
     /*
     |--------------------------------------------------------------------------

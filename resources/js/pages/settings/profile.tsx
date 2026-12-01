@@ -9,6 +9,10 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import ProfileController from '@/actions/App/Http/Controllers/Web/Settings/ProfileController';
+import ApiTokens, {
+    type ApiTokenItem,
+    type NewApiToken,
+} from '@/components/api-tokens';
 import DeleteUser from '@/components/delete-user';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
@@ -39,10 +43,14 @@ export default function Profile({
     mustVerifyEmail,
     status,
     passwordRules,
+    apiTokens = [],
+    newApiToken = null,
 }: {
     mustVerifyEmail: boolean;
     status?: string;
     passwordRules: string;
+    apiTokens?: ApiTokenItem[];
+    newApiToken?: NewApiToken | null;
 }) {
     const { auth } = usePage<PageProps>().props;
     const getInitials = useInitials();
@@ -304,6 +312,8 @@ export default function Profile({
 
                 <Security passwordRules={passwordRules} />
             </div>
+
+            <ApiTokens tokens={apiTokens} newToken={newApiToken} />
 
             <DeleteUser />
         </div>

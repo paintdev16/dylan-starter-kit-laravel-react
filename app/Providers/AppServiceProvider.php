@@ -12,6 +12,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
+use Inertia\ExceptionResponse;
+use Inertia\Inertia;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
@@ -50,6 +52,20 @@ class AppServiceProvider extends ServiceProvider
         });
 
         $this->configureDefaults();
+
+        Inertia::handleExceptionsUsing(function (ExceptionResponse $response) {
+            if ($response->request->is('api/*') || $response->request->expectsJson()) {
+                return null;
+            }
+
+            $status = $response->statusCode();
+
+            if (in_array($status, [403, 404], true) || (! app()->environment(['local', 'testing']) && in_array($status, [500, 503], true))) {
+                return $response->render('error-page', ['status' => $status])->withSharedData();
+            }
+
+            return null;
+        });
     }
 
     /**

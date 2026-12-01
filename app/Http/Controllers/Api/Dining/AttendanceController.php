@@ -11,8 +11,8 @@ use App\Http\Resources\Api\Dining\PensionerSummaryResource;
 use App\Models\Attendance;
 use App\Models\Pensioner;
 use App\Models\User;
-use App\Services\Dining\DiningAccess;
 use App\Services\Dining\DiningLedger;
+use App\Services\Dining\Queries\AttendanceHistoryQuery;
 use App\Services\Dining\RegisterAttendance;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -37,38 +37,12 @@ class AttendanceController extends Controller
         ]]);
     }
 
-    public function index(AttendanceIndexRequest $request): AnonymousResourceCollection
+    public function index(AttendanceIndexRequest $request, AttendanceHistoryQuery $history): AnonymousResourceCollection
     {
-        $operator = $request->operator();
-        $consumptions = DiningAccess::allows($operator, 'consumptions.view');
-        $payments = DiningAccess::allows($operator, 'payments.view');
-        $query = Attendance::query();
-        if ($consumptions) {
-            $query->with('items');
-        } else {
-            $query->where('tickets_count', '>', 0);
-        }
-
-        if ($payments) {
-            $query->with('ticketMovement');
-        } else {
-            $query->where('consumption_cents', '>', 0);
-        }
-
-        foreach (['pensioner_id', 'source'] as $filter) {
-            if ($request->has($filter)) {
-                $query->where($filter, $request->input($filter));
-            }
-        }
-        if ($request->has('from')) {
-            $query->where('service_date', '>=', $request->string('from')->value());
-        }
-        if ($request->has('to')) {
-            $query->where('service_date', '<=', $request->string('to')->value());
-        }
-
         return AttendanceResource::collection(
-            $query->orderByDesc('service_date')->orderByDesc('id')->paginate($request->pageSize())->withQueryString(),
+            $history->forRequest($request, $request->operator())
+                ->paginate($request->pageSize())
+                ->withQueryString(),
         );
     }
 
@@ -84,7 +58,7 @@ class AttendanceController extends Controller
             $request->pickup(),
         );
 
-        return (new AttendanceResource($attendance))->response()->setStatusCode($created ? 201 : 200);
+        return AttendanceResource::forConfirmation($attendance)->response()->setStatusCode($created ? 201 : 200);
     }
 
     public function byKey(Request $request, string $key): AttendanceResource
@@ -98,6 +72,6 @@ class AttendanceController extends Controller
         $attendance = Attendance::query()->with(['items', 'ticketMovement'])
             ->where('idempotency_key', strtolower($key))->where('operator_id', $operator->id)->firstOrFail();
 
-        return new AttendanceResource($attendance);
+        return AttendanceResource::forConfirmation($attendance);
     }
 }

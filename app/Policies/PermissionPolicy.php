@@ -3,6 +3,7 @@
 namespace App\Policies;
 
 use App\Models\User;
+use App\Support\AccessControlCatalog;
 use Spatie\Permission\Models\Permission;
 
 class PermissionPolicy
@@ -24,7 +25,12 @@ class PermissionPolicy
             return false;
         }
 
-        if ($permission->name === 'manage.access' && is_string($name) && $name !== '' && $name !== 'manage.access') {
+        if (
+            AccessControlCatalog::isReservedPermission($permission->name)
+            && is_string($name)
+            && $name !== ''
+            && $name !== $permission->name
+        ) {
             return false;
         }
 
@@ -38,6 +44,6 @@ class PermissionPolicy
     {
         return $actor->can('manage.access')
             && $permission->guard_name === 'web'
-            && $permission->name !== 'manage.access';
+            && ! AccessControlCatalog::isReservedPermission($permission->name);
     }
 }

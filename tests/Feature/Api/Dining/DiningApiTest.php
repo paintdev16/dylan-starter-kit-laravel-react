@@ -1,11 +1,15 @@
 <?php
 
+use App\Exceptions\DiningConflictException;
 use App\Models\Attendance;
 use App\Models\CashMovement;
 use App\Models\Pensioner;
 use App\Models\User;
+use App\Services\Dining\DiningLedger;
+use App\Services\Dining\RegisterAttendance;
 use Carbon\CarbonImmutable;
 use Database\Seeders\AccessControlSeeder;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
@@ -23,6 +27,14 @@ function diningOperator(string ...$permissions): User
     if ($permissions !== []) {
         $user->givePermissionTo(array_map(fn (string $permission) => Permission::findByName($permission, 'web'), $permissions));
     }
+
+    return $user;
+}
+
+function diningAdmin(): User
+{
+    $user = User::factory()->create();
+    $user->assignRole(Role::findByName('admin', 'web'));
 
     return $user;
 }
@@ -61,7 +73,9 @@ test('dining routes require Sanctum and honor full access and cash read versus w
     }
 
     Sanctum::actingAs(diningOperator('manage.access'));
-    $this->postJson('/api/cash/open', ['opening_cash_cents' => 200])->assertCreated();
+    $this->postJson('/api/cash/open', ['opening_cash_cents' => 200])->assertForbidden();
+    $this->getJson('/api/pensioners')->assertForbidden();
+    $this->getJson('/api/dining/settings')->assertForbidden();
 
     Sanctum::actingAs(diningOperator('settings.manage'));
     $this->patchJson('/api/dining/settings', ['breakfast_price_cents' => 650])
@@ -70,7 +84,7 @@ test('dining routes require Sanctum and honor full access and cash read versus w
 });
 
 test('cashiers can search pensioners, register attendance and operate shifts with limited access', function () {
-    $pensioner = Pensioner::query()->create([
+    $pensioner = Pensioner::query()->forceCreate([
         'full_name' => 'Persona identificada', 'phone' => '987654321', 'balance_cents' => -350,
     ]);
     $cashier = diningOperator();
@@ -92,13 +106,13 @@ test('cashiers can search pensioners, register attendance and operate shifts wit
         ->assertJsonPath('data.full_name', $pensioner->full_name)
         ->assertJsonPath('data.balance_cents', -350)->assertJsonMissingPath('data.phone');
     $this->getJson('/api/cash')->assertOk();
-    $this->postJson('/api/cash/open', ['opening_cash_cents' => 200])->assertCreated();
+    $sessionId = $this->postJson('/api/cash/open', ['opening_cash_cents' => 200])->assertCreated()->json('data.id');
     $this->postJson('/api/attendances', diningAttendance($pensioner, [
         'items' => [], 'tickets_count' => 1,
     ]))->assertCreated()->assertJsonPath('data.tickets_count', 1);
     $this->postJson('/api/attendances', diningAttendance($pensioner, ['source' => 'biometric_match']))
         ->assertCreated();
-    $count = ['counted_cash_cents' => 200, 'counted_tickets' => 1];
+    $count = ['cash_session_id' => $sessionId, 'counted_cash_cents' => 200, 'counted_tickets' => 1];
     $this->postJson('/api/cash/audit', $count)->assertCreated();
     $this->postJson('/api/cash/close', $count)->assertOk();
 
@@ -154,19 +168,38 @@ test('pensioners can be created without a user and filtered by status and normal
 });
 
 test('attendance access exposes active profiles with minimal data and no cash privileges', function () {
-    $active = Pensioner::query()->create(['full_name' => 'Nombre Activo', 'phone' => '987654321', 'balance_cents' => -350]);
+    $active = Pensioner::query()->forceCreate([
+        'full_name' => 'Nombre Activo',
+        'dni' => '12345678',
+        'phone' => '987654321',
+        'fingerprint_enrolled' => true,
+        'balance_cents' => -350,
+    ]);
     $inactive = Pensioner::query()->create(['full_name' => 'Nombre Inactivo', 'active' => false]);
     Sanctum::actingAs(diningOperator('attendance.register'));
 
     $this->getJson('/api/pensioners?q=Nombre')->assertOk()->assertJsonPath('meta.total', 1)
-        ->assertJsonPath('data.0.id', $active->id)->assertJsonMissingPath('data.0.phone')->assertJsonMissingPath('data.0.balance_cents');
+        ->assertJsonPath('data.0.id', $active->id)
+        ->assertJsonPath('data.0.code', Pensioner::codeFor($active->id))
+        ->assertJsonPath('data.0.full_name', $active->full_name)
+        ->assertJsonPath('data.0.active', true)
+        ->assertJsonMissingPath('data.0.dni')
+        ->assertJsonMissingPath('data.0.fingerprint_enrolled')
+        ->assertJsonMissingPath('data.0.phone')
+        ->assertJsonMissingPath('data.0.balance_cents');
     $this->getJson('/api/pensioners?purpose=attendance&filter=inactive')->assertOk()->assertJsonCount(0, 'data');
+    foreach (['filter=enrolled', 'fingerprint_enrolled=1', 'fingerprint_enrolled=0'] as $filter) {
+        $this->getJson('/api/pensioners?purpose=attendance&'.$filter)->assertForbidden();
+    }
     $this->getJson('/api/pensioners/'.$active->id)->assertForbidden();
     $this->getJson('/api/pensioners/999999')->assertForbidden();
     $this->getJson('/api/attendance/context?pensioner_id='.$inactive->id)->assertNotFound();
     $this->getJson('/api/attendance/context?pensioner_id='.$active->id)->assertOk()
         ->assertJsonPath('data.balance_cents', -350)->assertJsonPath('data.cash_open', false)
-        ->assertJsonPath('data.breakfast_price_cents', 700)->assertJsonMissingPath('data.pensioner.phone');
+        ->assertJsonPath('data.breakfast_price_cents', 700)
+        ->assertJsonMissingPath('data.pensioner.dni')
+        ->assertJsonMissingPath('data.pensioner.fingerprint_enrolled')
+        ->assertJsonMissingPath('data.pensioner.phone');
     $this->getJson('/api/cash')->assertForbidden();
     $this->getJson('/api/attendances')->assertForbidden();
     $this->getJson('/api/dashboard')->assertOk()->assertJsonMissingPath('data.cash');
@@ -175,10 +208,21 @@ test('attendance access exposes active profiles with minimal data and no cash pr
     Sanctum::actingAs(diningOperator('pensioners.search'));
     $this->getJson('/api/pensioners')->assertForbidden();
     $this->getJson('/api/pensioners?q=Nombre')->assertOk()->assertJsonPath('meta.total', 2)->assertJsonMissingPath('data.0.phone');
+    $this->getJson('/api/pensioners?q=Nombre&filter=enrolled')->assertForbidden();
+});
+
+test('the web directory enforces biometric filter permissions', function () {
+    $this->actingAs(diningOperator('pensioners.search'))
+        ->get(route('dining.pensioners.index', ['q' => 'Nombre', 'filter' => 'enrolled']))
+        ->assertForbidden();
+
+    $this->actingAs(diningOperator('pensioners.view'))
+        ->get(route('dining.pensioners.index', ['filter' => 'enrolled']))
+        ->assertOk();
 });
 
 test('attendance confirms consumption, ticket credit and mixed orders with applied prices and signed balances', function () {
-    $operator = diningOperator('manage.access');
+    $operator = diningAdmin();
     Sanctum::actingAs($operator);
     $pensioner = Pensioner::query()->create(['full_name' => 'Pensionista']);
     $id = $pensioner->id;
@@ -221,8 +265,8 @@ test('attendance confirms consumption, ticket credit and mixed orders with appli
 });
 
 test('failed confirmation with a closed register or invalid details leaves no partial data', function () {
-    Sanctum::actingAs(diningOperator('manage.access'));
-    $pensioner = Pensioner::query()->create(['full_name' => 'Pensionista', 'balance_cents' => 350]);
+    Sanctum::actingAs(diningAdmin());
+    $pensioner = Pensioner::query()->forceCreate(['full_name' => 'Pensionista', 'balance_cents' => 350]);
     $request = diningAttendance($pensioner, ['tickets_count' => 3]);
 
     $this->postJson('/api/attendances', $request)->assertConflict();
@@ -244,15 +288,15 @@ test('failed confirmation with a closed register or invalid details leaves no pa
 });
 
 test('an idempotency key returns the original snapshot only to its operator and rejects changes', function () {
-    $operator = diningOperator('manage.access');
+    $operator = diningAdmin();
     Sanctum::actingAs($operator);
     $pensioner = Pensioner::query()->create(['full_name' => 'Nombre original']);
-    $this->postJson('/api/cash/open', ['opening_cash_cents' => 0])->assertCreated();
+    $sessionId = $this->postJson('/api/cash/open', ['opening_cash_cents' => 0])->assertCreated()->json('data.id');
     $payload = diningAttendance($pensioner, ['tickets_count' => 1]);
     $original = $this->postJson('/api/attendances', $payload)->assertCreated()->json('data');
     $pensioner->update(['full_name' => 'Nombre cambiado', 'active' => false]);
     $this->patchJson('/api/cash/ticket-value', ['ticket_value_cents' => 900])->assertOk();
-    $this->postJson('/api/cash/close', ['counted_cash_cents' => 0])->assertOk();
+    $this->postJson('/api/cash/close', ['cash_session_id' => $sessionId, 'counted_cash_cents' => 0])->assertOk();
 
     $this->postJson('/api/attendances', $payload)->assertOk()->assertExactJson(['data' => $original]);
     $this->getJson('/api/attendances/by-key/'.strtoupper($payload['idempotency_key']))
@@ -268,7 +312,7 @@ test('an idempotency key returns the original snapshot only to its operator and 
 });
 
 test('pensioner histories and monthly amounts use independent consumption and payment permissions', function () {
-    Sanctum::actingAs(diningOperator('manage.access'));
+    Sanctum::actingAs(diningAdmin());
     $pensioner = Pensioner::query()->create(['full_name' => 'Pensionista']);
     $this->postJson('/api/cash/open', ['opening_cash_cents' => 0])->assertCreated();
     $this->postJson('/api/attendances', diningAttendance($pensioner, ['tickets_count' => 2]))->assertCreated();
@@ -295,9 +339,9 @@ test('pensioner histories and monthly amounts use independent consumption and pa
 });
 
 test('cash audits distinguish automatic, null and explicit zero counts and preserve applied prices after tariff changes', function () {
-    Sanctum::actingAs(diningOperator('manage.access'));
+    Sanctum::actingAs(diningAdmin());
     $pensioner = Pensioner::query()->create(['full_name' => 'Pensionista']);
-    $this->postJson('/api/cash/open', ['opening_cash_cents' => 1000])->assertCreated();
+    $sessionId = $this->postJson('/api/cash/open', ['opening_cash_cents' => 1000])->assertCreated()->json('data.id');
     $this->postJson('/api/cash/open', ['opening_cash_cents' => 1000])->assertConflict();
     $first = $this->postJson('/api/attendances', diningAttendance($pensioner, ['items' => [], 'tickets_count' => 2]))
         ->assertCreated()->assertJsonPath('data.ticket_unit_cents', 700);
@@ -306,33 +350,42 @@ test('cash audits distinguish automatic, null and explicit zero counts and prese
         ->assertCreated()->assertJsonPath('data.ticket_unit_cents', 900);
 
     foreach ([[], ['counted_tickets' => null]] as $input) {
-        $this->postJson('/api/cash/audit', [...$input, 'counted_cash_cents' => 990])->assertCreated()
+        $this->postJson('/api/cash/audit', [...$input, 'cash_session_id' => $sessionId, 'counted_cash_cents' => 990])->assertCreated()
             ->assertJsonPath('data.expected_tickets', 3)->assertJsonPath('data.counted_tickets', 3)
             ->assertJsonPath('data.ticket_diff', 0)->assertJsonPath('data.expected_ticket_amount_cents', 2300)
             ->assertJsonPath('data.counted_ticket_amount_cents', 2700)->assertJsonPath('data.ticket_amount_diff_cents', 400)
             ->assertJsonPath('data.cash_diff_cents', -10);
     }
-    $this->postJson('/api/cash/audit', ['counted_tickets' => 0, 'counted_cash_cents' => 1000])->assertCreated()
+    $this->postJson('/api/cash/audit', ['cash_session_id' => $sessionId, 'counted_tickets' => 0, 'counted_cash_cents' => 1000])->assertCreated()
         ->assertJsonPath('data.counted_tickets', 0)->assertJsonPath('data.ticket_diff', -3);
 
     $this->getJson('/api/cash/movements/'.$first->json('data.movement_code'))->assertOk()
         ->assertJsonPath('data.ticket_unit_cents', 700)->assertJsonPath('data.amount_cents', 1400);
 
-    $this->postJson('/api/cash/close', ['counted_cash_cents' => 1000])->assertOk()
+    $this->postJson('/api/cash/close', ['cash_session_id' => $sessionId, 'counted_cash_cents' => 1000])->assertOk()
         ->assertJsonPath('data.status', 'closed')->assertJsonPath('data.last_audit.is_final', true)
         ->assertJsonPath('data.last_audit.counted_tickets', 3)->assertJsonMissingPath('data.notes');
-    $this->postJson('/api/cash/close', ['counted_cash_cents' => 1000])->assertConflict();
+    $this->postJson('/api/cash/close', ['cash_session_id' => $sessionId, 'counted_cash_cents' => 1000])->assertConflict();
     $this->getJson('/api/cash?type=ticket_credit&per_page=1')->assertOk()
         ->assertJsonPath('data.active_session', null)->assertJsonPath('data.movements.meta.total', 2)
         ->assertJsonMissingPath('data.closed_sessions.data.0.notes')->assertJsonPath('data.closed_sessions.meta.total', 1);
     expect(Schema::hasColumn('cash_sessions', 'notes'))->toBeFalse();
-    $this->postJson('/api/cash/open', ['opening_cash_cents' => 0])->assertCreated();
+    $secondSessionId = $this->postJson('/api/cash/open', ['opening_cash_cents' => 500])->assertCreated()->json('data.id');
+    expect($secondSessionId)->not->toBe($sessionId);
+
+    // Solicitud atrasada con el ID del turno anterior no debe afectar al turno nuevo
+    $this->postJson('/api/cash/audit', ['cash_session_id' => $sessionId, 'counted_cash_cents' => 1000])->assertConflict();
+    $this->postJson('/api/cash/close', ['cash_session_id' => $sessionId, 'counted_cash_cents' => 1000])->assertConflict();
+    $this->getJson('/api/cash')->assertOk()
+        ->assertJsonPath('data.active_session.id', $secondSessionId)
+        ->assertJsonPath('data.active_session.status', 'open')
+        ->assertJsonPath('data.active_session.last_audit', null);
 });
 
 test('report totals use the inclusive Lima calendar and dashboard metrics honor their own permissions', function () {
-    Sanctum::actingAs(diningOperator('manage.access'));
+    Sanctum::actingAs(diningAdmin());
     $pensioner = Pensioner::query()->create(['full_name' => 'Pensionista', 'fingerprint_enrolled' => true]);
-    Pensioner::query()->create(['full_name' => 'Segundo', 'active' => false, 'balance_cents' => 150]);
+    Pensioner::query()->forceCreate(['full_name' => 'Segundo', 'active' => false, 'balance_cents' => 150]);
 
     $this->travelTo(CarbonImmutable::parse('2026-11-26 02:00:00 UTC'));
     $this->postJson('/api/cash/open', ['opening_cash_cents' => 500])->assertCreated();
@@ -381,7 +434,7 @@ test('dining versions expose authorized data and advance only for committed chan
         ->assertJsonPath('data.cash', 0)
         ->json('data');
 
-    Sanctum::actingAs(diningOperator('manage.access'));
+    Sanctum::actingAs(diningAdmin());
     $versions = fn () => $this->getJson('/api/sync/versions')->assertOk()->json('data');
     $initial = $versions();
     expect($versions())->toBe($initial);
@@ -419,4 +472,81 @@ test('dining versions expose authorized data and advance only for committed chan
     $this->postJson('/api/attendances', $request)->assertOk();
     expect($versions())->toBe($served);
     expect($served['cash'])->toBeGreaterThan($limited['cash']);
+});
+
+test('concurrent idempotency key collision recovers saved attendance after rollback without duplicating side effects', function () {
+    $operator = diningAdmin();
+    $otherOperator = diningOperator('attendance.register');
+    Sanctum::actingAs($operator);
+
+    $pensioner = Pensioner::query()->create(['full_name' => 'Pensionista Concurrente']);
+    $this->postJson('/api/cash/open', ['opening_cash_cents' => 1000])->assertCreated();
+
+    $key = strtolower((string) Str::uuid());
+    $items = [['meal' => 'lunch', 'menu_type' => 'economic', 'portions' => 1, 'unit_price_cents' => null]];
+    $payload = diningAttendance($pensioner, [
+        'idempotency_key' => $key,
+        'items' => [['meal' => 'lunch', 'menu_type' => 'economic', 'portions' => 1]],
+        'tickets_count' => 2,
+    ]);
+
+    $original = $this->postJson('/api/attendances', $payload)->assertCreated()->json('data');
+    $expectedBalance = $pensioner->fresh()->balance_cents;
+    $expectedTickets = $pensioner->fresh()->tickets_balance;
+
+    // Simula la transacción perdedora revertida por UniqueConstraintViolationException en la clave de idempotencia
+    $collidingLedger = new class extends DiningLedger
+    {
+        public function write(Closure $operation, bool $lockSettings = true): mixed
+        {
+            throw new UniqueConstraintViolationException(
+                'sqlite',
+                'insert into "attendances" ...',
+                [],
+                new PDOException('UNIQUE constraint failed: attendances.idempotency_key', 23000),
+            );
+        }
+    };
+
+    $register = new RegisterAttendance($collidingLedger);
+
+    // 1. Reintento con mismo operador y mismo contenido tras rollback recupera el registro guardado
+    [$recovered, $created] = $register->confirm(
+        $operator,
+        $key,
+        $pensioner->id,
+        'global_search',
+        $items,
+        2,
+        null,
+    );
+
+    expect($created)->toBeFalse()
+        ->and($recovered->id)->toBe($original['id'])
+        ->and($pensioner->fresh()->balance_cents)->toBe($expectedBalance)
+        ->and($pensioner->fresh()->tickets_balance)->toBe($expectedTickets)
+        ->and(Attendance::query()->count())->toBe(1)
+        ->and(CashMovement::query()->where('type', 'ticket_credit')->count())->toBe(1);
+
+    // 2. Reintento con distinto contenido lanza DiningConflictException (409)
+    expect(fn () => $register->confirm(
+        $operator,
+        $key,
+        $pensioner->id,
+        'global_search',
+        $items,
+        3,
+        null,
+    ))->toThrow(DiningConflictException::class);
+
+    // 3. Reintento con otro operador lanza DiningConflictException (409)
+    expect(fn () => $register->confirm(
+        $otherOperator,
+        $key,
+        $pensioner->id,
+        'global_search',
+        $items,
+        2,
+        null,
+    ))->toThrow(DiningConflictException::class);
 });

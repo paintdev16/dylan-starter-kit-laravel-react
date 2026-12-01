@@ -7,9 +7,10 @@ use App\Http\Controllers\Api\Dining\PensionerController;
 use App\Http\Controllers\Api\Dining\ReportController;
 use App\Http\Controllers\Api\Dining\SyncVersionsController;
 use App\Http\Middleware\AuthorizeDining;
+use App\Http\Middleware\EnsureUserCanSignIn;
 use Illuminate\Support\Facades\Route;
 
-Route::middleware('auth:sanctum')->group(function (): void {
+Route::middleware(['auth:sanctum', EnsureUserCanSignIn::class, 'verified'])->group(function (): void {
     Route::get('sync/versions', SyncVersionsController::class)->name('sync.versions');
 
     Route::prefix('pensioners')->name('pensioners.')->group(function (): void {

@@ -36,14 +36,14 @@ class RoleController extends Controller
 
     public function store(StoreRoleRequest $request, CreateRoleAction $createRole): RedirectResponse
     {
-        $createRole->handle($request->validated());
+        $createRole->handle($request->validated(), authorized: true);
 
         return back();
     }
 
     public function update(UpdateRoleRequest $request, Role $role, UpdateRoleAction $updateRole): RedirectResponse
     {
-        $updateRole->handle($role, $request->validated());
+        $updateRole->handle($role, $request->validated(), authorized: true);
 
         return back();
     }

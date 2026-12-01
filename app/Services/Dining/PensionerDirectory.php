@@ -2,6 +2,7 @@
 
 namespace App\Services\Dining;
 
+use App\Enums\Dining\CashMovementType;
 use App\Models\Attendance;
 use App\Models\CashMovement;
 use App\Models\Pensioner;
@@ -74,7 +75,10 @@ class PensionerDirectory
     /** @return Builder<CashMovement> */
     public function payments(Pensioner $pensioner): Builder
     {
-        return CashMovement::query()->where('pensioner_id', $pensioner->id)->whereIn('type', ['ticket_credit', 'cash_payment']);
+        return CashMovement::query()->where('pensioner_id', $pensioner->id)->whereIn('type', [
+            CashMovementType::TicketCredit->value,
+            CashMovementType::CashPayment->value,
+        ]);
     }
 
     /**
@@ -84,24 +88,28 @@ class PensionerDirectory
      */
     public function monthly(Builder $query, array $sums): array
     {
-        $query->select('service_date')->groupBy('service_date')->selectRaw('COUNT(*) AS entries');
+        $monthExpression = match ($query->getModel()->getConnection()->getDriverName()) {
+            'sqlite' => "strftime('%Y-%m', service_date)",
+            'pgsql' => "to_char(service_date, 'YYYY-MM')",
+            'sqlsrv' => 'CONVERT(char(7), service_date, 126)',
+            default => "DATE_FORMAT(service_date, '%Y-%m')",
+        };
+        $query = $query->toBase()
+            ->selectRaw($monthExpression.' AS report_month')
+            ->selectRaw('COUNT(*) AS entries')
+            ->groupByRaw($monthExpression);
         foreach ($sums as $field => $expression) {
             $query->selectRaw('COALESCE(SUM('.$expression.'), 0) AS '.$field);
         }
 
-        $months = [];
-        $fields = ['entries', ...array_keys($sums)];
-        foreach ($query->toBase()->orderByDesc('service_date')->get() as $day) {
-            $month = substr($day->service_date, 0, 7);
-            $months[$month] ??= array_fill_keys($fields, 0);
-            foreach ($fields as $field) {
-                $months[$month][$field] += (int) $day->{$field};
-            }
-        }
-
         $rows = [];
-        foreach ($months as $month => $totals) {
-            $rows[] = ['month' => $month, ...$totals];
+        foreach ($query->orderByDesc('report_month')->get() as $month) {
+            $row = ['month' => $month->report_month, 'entries' => (int) $month->entries];
+            foreach (array_keys($sums) as $field) {
+                $row[$field] = (int) $month->{$field};
+            }
+
+            $rows[] = $row;
         }
 
         return $rows;

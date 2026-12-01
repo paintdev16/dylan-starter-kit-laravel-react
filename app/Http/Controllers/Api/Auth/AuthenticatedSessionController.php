@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\Auth;
 
+use App\Actions\Auth\RevokeUserSessionsAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\Auth\LoginRequest;
 use App\Http\Resources\Api\Auth\UserResource;
@@ -9,9 +10,12 @@ use App\Models\User;
 use App\Services\Dining\DiningVersions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Illuminate\Support\Timebox;
 use Illuminate\Validation\ValidationException;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class AuthenticatedSessionController extends Controller
 {
@@ -22,22 +26,39 @@ class AuthenticatedSessionController extends Controller
     {
         $request->ensureIsNotRateLimited();
 
-        $user = User::query()
-            ->where('email', $request->string('email')->value())
-            ->first();
+        $password = $request->string('password')->value();
 
-        $error = match (true) {
-            ! $user instanceof User || ! Hash::check($request->string('password')->value(), $user->password) => 'auth.failed',
-            ! $user->canSignIn() => 'auth.client_sign_in_disabled',
-            default => null,
-        };
+        /** @var array{0: ?User, 1: ?string} $result */
+        $result = (new Timebox)->call(function (Timebox $timebox) use ($request, $password): array {
+            $user = User::query()
+                ->where('email', $request->string('email')->value())
+                ->first();
 
-        if ($error !== null) {
+            $error = match (true) {
+                ! $user instanceof User || ! Hash::check($password, $user->password) => 'auth.failed',
+                ! $user->canSignIn() => 'auth.client_sign_in_disabled',
+                default => null,
+            };
+
+            if ($error === null) {
+                $timebox->returnEarly();
+            }
+
+            return [$user, $error];
+        }, microseconds: 200_000);
+
+        [$user, $error] = $result;
+
+        if ($error !== null || ! $user instanceof User) {
             $request->hitRateLimiter();
 
             throw ValidationException::withMessages([
-                'email' => [__($error)],
+                'email' => [__($error ?? 'auth.failed')],
             ]);
+        }
+
+        if (Hash::needsRehash($user->password)) {
+            $user->forceFill(['password' => $password])->save();
         }
 
         $request->clearRateLimiter();
@@ -73,7 +94,7 @@ class AuthenticatedSessionController extends Controller
     }
 
     /**
-     * Revoke the current access token.
+     * Revoke the current access token or end the stateful web session.
      */
     public function logout(Request $request): JsonResponse
     {
@@ -83,8 +104,17 @@ class AuthenticatedSessionController extends Controller
             abort(401);
         }
 
-        if ($request->bearerToken() !== null) {
-            $user->currentAccessToken()->delete();
+        $currentToken = $request->user()?->currentAccessToken();
+
+        if ($request->bearerToken() !== null && $currentToken instanceof PersonalAccessToken) {
+            $currentToken->delete();
+        } else {
+            Auth::guard('web')->logout();
+
+            if ($request->hasSession()) {
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+            }
         }
 
         return response()->json([
@@ -93,9 +123,9 @@ class AuthenticatedSessionController extends Controller
     }
 
     /**
-     * Revoke all personal access tokens for the authenticated user.
+     * Revoke all personal access tokens and active sessions for the authenticated user.
      */
-    public function logoutAll(Request $request): JsonResponse
+    public function logoutAll(Request $request, RevokeUserSessionsAction $revokeUserSessions): JsonResponse
     {
         $user = $request->user();
 
@@ -103,7 +133,16 @@ class AuthenticatedSessionController extends Controller
             abort(401);
         }
 
-        $user->tokens()->delete();
+        $revokeUserSessions->handle($user);
+
+        if ($request->bearerToken() === null) {
+            Auth::guard('web')->logout();
+
+            if ($request->hasSession()) {
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+            }
+        }
 
         return response()->json([
             'message' => 'Se cerraron todas las sesiones activas.',

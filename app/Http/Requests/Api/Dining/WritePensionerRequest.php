@@ -19,7 +19,9 @@ class WritePensionerRequest extends DiningRequest
         }
 
         return [
-            'full_name' => [$this->isMethod('POST') ? 'required' : 'sometimes', 'required', 'string', 'max:255'],
+            'full_name' => $this->isMethod('POST')
+                ? ['required', 'string', 'max:255']
+                : ['sometimes', 'required', 'string', 'max:255'],
             'dni' => ['nullable', 'digits:8', $dni],
             'phone' => ['nullable', 'digits_between:7,15'],
             'user_id' => ['nullable', 'integer', 'exists:users,id', $user],

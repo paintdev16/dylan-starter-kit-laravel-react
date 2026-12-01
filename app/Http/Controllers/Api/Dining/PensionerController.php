@@ -8,7 +8,7 @@ use App\Http\Requests\Api\Dining\PensionerDetailRequest;
 use App\Http\Requests\Api\Dining\PensionerIndexRequest;
 use App\Http\Requests\Api\Dining\PensionerStatusRequest;
 use App\Http\Requests\Api\Dining\WritePensionerRequest;
-use App\Http\Resources\Api\Dining\AttendanceResource;
+use App\Http\Resources\Api\Dining\DirectoryAttendanceResource;
 use App\Http\Resources\Api\Dining\PaymentResource;
 use App\Http\Resources\Api\Dining\PensionerResource;
 use App\Http\Resources\Api\Dining\PensionerSummaryResource;
@@ -91,7 +91,7 @@ class PensionerController extends Controller
                 'lunches' => 'lunches',
                 'consumption_cents' => 'consumption_cents',
             ]);
-            $data['consumptions'] = AttendanceResource::collection(
+            $data['consumptions'] = DirectoryAttendanceResource::collection(
                 $history->with('items')->orderByDesc('service_date')->orderByDesc('id')
                     ->paginate($request->pageSize(), pageName: 'consumptions_page')->withQueryString(),
             )->response($request)->getData(true);

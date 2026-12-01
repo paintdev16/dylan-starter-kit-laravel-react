@@ -21,6 +21,8 @@ class DiningLedger
 
     public const MAX_QUANTITY = 1_000_000;
 
+    public const MAX_TICKETS = 4_294_967_295;
+
     public static function now(): CarbonImmutable
     {
         return Date::now(self::TIMEZONE)->toImmutable();
@@ -42,15 +44,19 @@ class DiningLedger
      * @param  Closure(DiningSetting): T  $operation
      * @return T
      */
-    public function write(Closure $operation): mixed
+    public function write(Closure $operation, bool $lockSettings = true): mixed
     {
-        return DB::transaction(function () use ($operation) {
-            // SQLite ignores FOR UPDATE. Acquire the write lock before reading the ledger.
-            if (DB::connection()->getDriverName() === 'sqlite') {
-                DB::table('dining_settings')->where('id', 1)->update(['id' => DB::raw('id')]);
-            }
+        return DB::transaction(function () use ($operation, $lockSettings) {
+            if ($lockSettings) {
+                // SQLite ignores FOR UPDATE. Acquire the write lock before reading the ledger.
+                if (DB::connection()->getDriverName() === 'sqlite') {
+                    DB::table('dining_settings')->where('id', 1)->update(['id' => DB::raw('id')]);
+                }
 
-            $settings = DiningSetting::query()->lockForUpdate()->findOrFail(1);
+                $settings = DiningSetting::query()->lockForUpdate()->findOrFail(1);
+            } else {
+                $settings = DiningSetting::query()->findOrFail(1);
+            }
 
             return $operation($settings);
         }, attempts: 5);

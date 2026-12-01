@@ -8,9 +8,12 @@ use App\Models\Pensioner;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 
 class DiningReports
 {
+    public const MAX_PERIOD_DAYS = 366;
+
     private const ATTENDANCE_TOTALS = [
         'breakfasts' => 'SUM(breakfasts)',
         'lunches' => 'SUM(lunches)',
@@ -29,6 +32,15 @@ class DiningReports
     /** @return array{totals: array<string, int>, daily: list<array<string, int|string>>} */
     public function period(string $from, string $to): array
     {
+        $start = CarbonImmutable::parse($from, DiningLedger::TIMEZONE);
+        $end = CarbonImmutable::parse($to, DiningLedger::TIMEZONE);
+
+        if ($end->lt($start) || $end->gt($start->addDays(self::MAX_PERIOD_DAYS - 1))) {
+            throw new InvalidArgumentException(
+                'El rango de fechas debe estar comprendido entre 1 y '.self::MAX_PERIOD_DAYS.' días.',
+            );
+        }
+
         $attendanceDays = $this->aggregate(
             $this->attendances($from, $to)->select('service_date')->groupBy('service_date'),
             self::ATTENDANCE_TOTALS,
@@ -49,8 +61,7 @@ class DiningReports
         $days = [];
         $metrics = self::ATTENDANCE_TOTALS + self::LUNCH_TOTALS;
         $totals = array_fill_keys(array_keys($metrics), 0);
-        $end = CarbonImmutable::parse($to, DiningLedger::TIMEZONE);
-        for ($date = CarbonImmutable::parse($from, DiningLedger::TIMEZONE); $date->lte($end); $date = $date->addDay()) {
+        for ($date = $start; $date->lte($end); $date = $date->addDay()) {
             $day = $date->toDateString();
             $values = $this->metrics($records->get($day), $metrics);
             $days[] = ['date' => $day, ...$values];

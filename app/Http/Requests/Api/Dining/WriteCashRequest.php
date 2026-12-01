@@ -10,10 +10,10 @@ class WriteCashRequest extends DiningRequest
     public function rules(): array
     {
         return match (true) {
-            $this->routeIs('api.cash.open') => [
+            $this->routeIs('api.cash.open', 'dining.cash.open') => [
                 'opening_cash_cents' => ['required', 'integer', 'between:0,1000000000000'],
             ],
-            $this->routeIs('api.cash.ticket-value') => [
+            $this->routeIs('api.cash.ticket-value', 'dining.cash.ticket-value') => [
                 'ticket_value_cents' => ['required', 'integer', 'min:1', 'max:'.DiningLedger::MAX_PRICE_CENTS],
             ],
             default => [
