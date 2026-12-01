@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Middleware\AuthorizeDining;
+use App\Http\Middleware\EnsureEmailIsVerified;
+use App\Http\Middleware\EnsureEmailVerificationIsEnabled;
 use App\Http\Middleware\EnsureUserCanSignIn;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
@@ -20,11 +22,14 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->alias(['verified' => EnsureEmailIsVerified::class]);
+        $middleware->api(prepend: [EnsureEmailVerificationIsEnabled::class]);
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
         $middleware->prependToPriorityList(SubstituteBindings::class, AuthorizeDining::class);
         $middleware->prependToPriorityList(AuthorizeDining::class, EnsureUserCanSignIn::class);
 
         $middleware->web(append: [
+            EnsureEmailVerificationIsEnabled::class,
             HandleAppearance::class,
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,

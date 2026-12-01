@@ -72,18 +72,20 @@ export default function Profile({
                                 <p className="text-xs font-semibold tracking-wider text-primary uppercase">
                                     Configuración de cuenta
                                 </p>
-                                <Badge
-                                    variant="outline"
-                                    className={
-                                        isVerified
-                                            ? 'border-success-border bg-success-surface text-success'
-                                            : 'border-warning-border bg-warning-surface text-warning'
-                                    }
-                                >
-                                    {isVerified
-                                        ? 'Cuenta verificada'
-                                        : 'Verificación pendiente'}
-                                </Badge>
+                                {mustVerifyEmail && (
+                                    <Badge
+                                        variant="outline"
+                                        className={
+                                            isVerified
+                                                ? 'border-success-border bg-success-surface text-success'
+                                                : 'border-warning-border bg-warning-surface text-warning'
+                                        }
+                                    >
+                                        {isVerified
+                                            ? 'Cuenta verificada'
+                                            : 'Verificación pendiente'}
+                                    </Badge>
+                                )}
                             </div>
                             <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
                                 Mi perfil
@@ -261,26 +263,28 @@ export default function Profile({
                                         {auth.user.email}
                                     </dd>
                                 </div>
-                                <Badge
-                                    variant="outline"
-                                    className={
-                                        isVerified
-                                            ? 'border-success-border bg-success-surface text-success'
-                                            : 'border-warning-border bg-warning-surface text-warning'
-                                    }
-                                >
-                                    {isVerified ? (
-                                        <>
-                                            <BadgeCheck className="size-3" />
-                                            Verificado
-                                        </>
-                                    ) : (
-                                        <>
-                                            <Clock className="size-3" />
-                                            Sin verificar
-                                        </>
-                                    )}
-                                </Badge>
+                                {mustVerifyEmail && (
+                                    <Badge
+                                        variant="outline"
+                                        className={
+                                            isVerified
+                                                ? 'border-success-border bg-success-surface text-success'
+                                                : 'border-warning-border bg-warning-surface text-warning'
+                                        }
+                                    >
+                                        {isVerified ? (
+                                            <>
+                                                <BadgeCheck className="size-3" />
+                                                Verificado
+                                            </>
+                                        ) : (
+                                            <>
+                                                <Clock className="size-3" />
+                                                Sin verificar
+                                            </>
+                                        )}
+                                    </Badge>
+                                )}
                             </div>
                         </dl>
                     </div>

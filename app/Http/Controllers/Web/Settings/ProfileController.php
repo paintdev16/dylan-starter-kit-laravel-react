@@ -38,7 +38,7 @@ class ProfileController extends Controller
             : [];
 
         return Inertia::render('settings/profile', [
-            'mustVerifyEmail' => $user instanceof MustVerifyEmail,
+            'mustVerifyEmail' => (bool) config('fortify.require_verified_email') && $user instanceof MustVerifyEmail,
             'status' => $request->session()->get('status'),
             'passwordRules' => Password::defaults()->toPasswordRulesString(),
             'apiTokens' => $tokens,

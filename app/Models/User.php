@@ -32,6 +32,13 @@ class User extends Authenticatable implements MustVerifyEmail
 
     protected string $guard_name = 'web';
 
+    public function sendEmailVerificationNotification(): void
+    {
+        if (config('fortify.require_verified_email')) {
+            parent::sendEmailVerificationNotification();
+        }
+    }
+
     public function canSignIn(): bool
     {
         // Temporarily block sign-ins for users with the client role.

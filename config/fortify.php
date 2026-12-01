@@ -130,6 +130,7 @@ return [
     */
 
     'views' => true,
+    'require_verified_email' => env('REQUIRE_VERIFIED_EMAIL', false),
 
     /*
     |--------------------------------------------------------------------------
