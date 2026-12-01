@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'attendance_id',
     'meal',
     'menu_type',
+    'dish_name',
     'portions',
     'unit_price_cents',
     'subtotal_cents',

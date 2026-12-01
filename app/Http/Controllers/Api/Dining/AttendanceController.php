@@ -10,6 +10,7 @@ use App\Http\Resources\Api\Dining\AttendanceResource;
 use App\Http\Resources\Api\Dining\PensionerSummaryResource;
 use App\Models\Attendance;
 use App\Models\Pensioner;
+use App\Models\SpecialDish;
 use App\Models\User;
 use App\Services\Dining\DiningLedger;
 use App\Services\Dining\Queries\AttendanceHistoryQuery;
@@ -26,6 +27,18 @@ class AttendanceController extends Controller
     {
         $pensioner = Pensioner::query()->where('active', true)->findOrFail($request->integer('pensioner_id'));
         $settings = $ledger->settings();
+        $specialDishes = SpecialDish::query()
+            ->where('active', true)
+            ->orderBy('name')
+            ->orderBy('id')
+            ->get(['id', 'name', 'price_cents'])
+            ->map(fn (SpecialDish $dish): array => [
+                'id' => $dish->id,
+                'name' => $dish->name,
+                'price_cents' => $dish->price_cents,
+            ])
+            ->values()
+            ->all();
 
         return response()->json(['data' => [
             'pensioner' => new PensionerSummaryResource($pensioner),
@@ -34,6 +47,7 @@ class AttendanceController extends Controller
             'breakfast_price_cents' => $settings->breakfast_price_cents,
             'lunch_price_cents' => $settings->lunch_price_cents,
             'cash_open' => $ledger->openSession() !== null,
+            'special_dishes' => $specialDishes,
         ]]);
     }
 
@@ -56,6 +70,7 @@ class AttendanceController extends Controller
             $request->items(),
             $request->integer('tickets_count'),
             $request->pickup(),
+            $request->extraSurchargeCents(),
         );
 
         return AttendanceResource::forConfirmation($attendance)->response()->setStatusCode($created ? 201 : 200);

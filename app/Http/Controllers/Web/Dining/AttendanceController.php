@@ -160,6 +160,7 @@ class AttendanceController extends Controller
             $request->items(),
             $request->integer('tickets_count'),
             $request->pickup(),
+            $request->extraSurchargeCents(),
         );
 
         Inertia::flash('toast', [

@@ -46,6 +46,7 @@ class AttendanceResource extends JsonResource
                 'breakfasts' => $this->breakfasts,
                 'lunches' => $this->lunches,
                 'consumption_cents' => $this->consumption_cents,
+                'extra_surcharge_cents' => $this->extra_surcharge_cents,
                 'items' => AttendanceItemResource::collection($this->whenLoaded('items')),
             ]),
             $this->mergeWhen($payments, fn (): array => [

@@ -15,6 +15,7 @@ class AttendanceItemResource extends JsonResource
         return [
             'meal' => $this->meal,
             'menu_type' => $this->menu_type,
+            'dish_name' => $this->dish_name,
             'portions' => $this->portions,
             'unit_price_cents' => $this->unit_price_cents,
             'subtotal_cents' => $this->subtotal_cents,

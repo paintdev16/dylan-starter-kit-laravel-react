@@ -4,6 +4,7 @@ use App\Exceptions\DiningConflictException;
 use App\Models\Attendance;
 use App\Models\CashMovement;
 use App\Models\Pensioner;
+use App\Models\SpecialDish;
 use App\Models\User;
 use App\Services\Dining\DiningLedger;
 use App\Services\Dining\RegisterAttendance;
@@ -549,4 +550,142 @@ test('concurrent idempotency key collision recovers saved attendance after rollb
         2,
         null,
     ))->toThrow(DiningConflictException::class);
+});
+
+test('attendance supports extra quantity surcharge, validates rules, and protects idempotency key hash', function () {
+    $operator = diningAdmin();
+    Sanctum::actingAs($operator);
+
+    $pensioner = Pensioner::query()->forceCreate([
+        'full_name' => 'Pensionista Recargo',
+        'balance_cents' => 5000,
+    ]);
+    $this->postJson('/api/cash/open', ['opening_cash_cents' => 1000])->assertCreated();
+
+    // 1. 4 raciones (2 económicos x 700 + 2 especiales x 950 = 3300) + recargo 200 = 3500; 1 ticket (700) => saldo 5000 + 700 - 3500 = 2200
+    $surchargeKey = (string) Str::uuid();
+    $withSurchargePayload = diningAttendance($pensioner, [
+        'idempotency_key' => $surchargeKey,
+        'items' => [
+            ['meal' => 'lunch', 'menu_type' => 'economic', 'portions' => 2],
+            ['meal' => 'lunch', 'menu_type' => 'special', 'portions' => 2, 'unit_price_cents' => 950, 'dish_name' => 'Lomo saltado'],
+        ],
+        'extra_surcharge_cents' => 200,
+        'tickets_count' => 1,
+    ]);
+
+    $created = $this->postJson('/api/attendances', $withSurchargePayload)
+        ->assertCreated()
+        ->assertJsonPath('data.extra_surcharge_cents', 200)
+        ->assertJsonPath('data.consumption_cents', 3500)
+        ->assertJsonPath('data.balance_before_cents', 5000)
+        ->assertJsonPath('data.balance_after_cents', 2200)
+        ->assertJsonPath('data.items.0.dish_name', null)
+        ->assertJsonPath('data.items.1.dish_name', 'Lomo saltado');
+
+    expect($pensioner->fresh()->balance_cents)->toBe(2200);
+    $movement = CashMovement::query()->where('code', $created->json('data.movement_code'))->firstOrFail();
+    expect($movement->consumption_cents)->toBe(3500);
+
+    // 4. Reenviar misma idempotency_key cambiando extra_surcharge_cents devuelve 409 Conflict
+    $this->postJson('/api/attendances', [...$withSurchargePayload, 'extra_surcharge_cents' => 0])
+        ->assertConflict();
+
+    // Reenviar exactamente igual devuelve 200 idempotente
+    $this->postJson('/api/attendances', $withSurchargePayload)
+        ->assertOk()
+        ->assertJsonPath('data.id', $created->json('data.id'));
+
+    // 2. 4 raciones con extra_surcharge_cents = 0 (cajero desactivó recargo manualmente)
+    $this->postJson('/api/attendances', diningAttendance($pensioner, [
+        'items' => [
+            ['meal' => 'lunch', 'menu_type' => 'economic', 'portions' => 4],
+        ],
+        'extra_surcharge_cents' => 0,
+        'tickets_count' => 0,
+    ]))->assertCreated()
+        ->assertJsonPath('data.extra_surcharge_cents', 0)
+        ->assertJsonPath('data.consumption_cents', 2800)
+        ->assertJsonPath('data.balance_after_cents', -600);
+
+    expect($pensioner->fresh()->balance_cents)->toBe(-600);
+
+    // 3. Validaciones 422: recargo > 0 con <= 2 raciones o monto distinto a (totalPortions - 2) * 100
+    $this->postJson('/api/attendances', diningAttendance($pensioner, [
+        'items' => [['meal' => 'lunch', 'menu_type' => 'economic', 'portions' => 2]],
+        'extra_surcharge_cents' => 100,
+    ]))->assertUnprocessable()->assertJsonValidationErrors('extra_surcharge_cents');
+
+    $this->postJson('/api/attendances', diningAttendance($pensioner, [
+        'items' => [['meal' => 'lunch', 'menu_type' => 'economic', 'portions' => 4]],
+        'extra_surcharge_cents' => 100,
+    ]))->assertUnprocessable()->assertJsonValidationErrors('extra_surcharge_cents');
+
+    $this->postJson('/api/attendances', diningAttendance($pensioner, [
+        'items' => [['meal' => 'lunch', 'menu_type' => 'economic', 'portions' => 4]],
+        'extra_surcharge_cents' => 300,
+    ]))->assertUnprocessable()->assertJsonValidationErrors('extra_surcharge_cents');
+});
+
+test('special dishes CRUD honors dining permissions and active dishes appear in attendance context', function () {
+    $pensioner = Pensioner::query()->create(['full_name' => 'Pensionista Contexto']);
+    $settingsManager = diningOperator('settings.manage');
+    $attendanceOperator = diningOperator('attendance.register');
+
+    Sanctum::actingAs(diningOperator('cash.view'));
+    $this->getJson('/api/special-dishes')->assertForbidden();
+    $this->postJson('/api/special-dishes', ['name' => 'Seco', 'price_cents' => 1200])->assertForbidden();
+
+    Sanctum::actingAs($settingsManager);
+    $lomo = $this->postJson('/api/special-dishes', [
+        'name' => 'Lomo saltado',
+        'price_cents' => 1500,
+    ])->assertCreated()
+        ->assertJsonPath('data.name', 'Lomo saltado')
+        ->assertJsonPath('data.price_cents', 1500)
+        ->assertJsonPath('data.active', true)
+        ->json('data');
+
+    $ceviche = $this->postJson('/api/special-dishes', [
+        'name' => 'Ceviche',
+        'price_cents' => 1800,
+        'active' => false,
+    ])->assertCreated()
+        ->assertJsonPath('data.active', false)
+        ->json('data');
+
+    $this->getJson('/api/special-dishes')
+        ->assertOk()
+        ->assertJsonCount(2, 'data');
+
+    $this->patchJson('/api/special-dishes/'.$lomo['id'], [
+        'price_cents' => 1600,
+    ])->assertOk()
+        ->assertJsonPath('data.price_cents', 1600)
+        ->assertJsonPath('data.name', 'Lomo saltado');
+
+    // Operador de asistencia solo ve platos activos y no puede crear/editar/eliminar
+    Sanctum::actingAs($attendanceOperator);
+    $this->getJson('/api/special-dishes')
+        ->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.id', $lomo['id']);
+
+    $this->postJson('/api/special-dishes', ['name' => 'Otro', 'price_cents' => 1000])->assertForbidden();
+    $this->patchJson('/api/special-dishes/'.$lomo['id'], ['price_cents' => 1000])->assertForbidden();
+    $this->deleteJson('/api/special-dishes/'.$lomo['id'])->assertForbidden();
+
+    // GET /api/attendance/context expone únicamente los platos especiales activos (id, name, price_cents)
+    $this->getJson('/api/attendance/context?pensioner_id='.$pensioner->id)
+        ->assertOk()
+        ->assertJsonCount(1, 'data.special_dishes')
+        ->assertJsonPath('data.special_dishes.0', [
+            'id' => $lomo['id'],
+            'name' => 'Lomo saltado',
+            'price_cents' => 1600,
+        ]);
+
+    Sanctum::actingAs($settingsManager);
+    $this->deleteJson('/api/special-dishes/'.$ceviche['id'])->assertNoContent();
+    expect(SpecialDish::query()->count())->toBe(1);
 });

@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\Dining\CashController;
 use App\Http\Controllers\Api\Dining\DiningSettingsController;
 use App\Http\Controllers\Api\Dining\PensionerController;
 use App\Http\Controllers\Api\Dining\ReportController;
+use App\Http\Controllers\Api\Dining\SpecialDishController;
 use App\Http\Controllers\Api\Dining\SyncVersionsController;
 use App\Http\Middleware\AuthorizeDining;
 use App\Http\Middleware\EnsureUserCanSignIn;
@@ -63,6 +64,17 @@ Route::middleware(['auth:sanctum', EnsureUserCanSignIn::class, 'verified'])->gro
     Route::middleware(AuthorizeDining::class.':settings.manage')->group(function (): void {
         Route::get('dining/settings', [DiningSettingsController::class, 'show'])->name('dining.settings.show');
         Route::patch('dining/settings', [DiningSettingsController::class, 'update'])->name('dining.settings.update');
+    });
+
+    Route::prefix('special-dishes')->name('special-dishes.')->group(function (): void {
+        Route::get('/', [SpecialDishController::class, 'index'])
+            ->middleware(AuthorizeDining::class.':settings.manage,attendance.register')->name('index');
+
+        Route::middleware(AuthorizeDining::class.':settings.manage')->group(function (): void {
+            Route::post('/', [SpecialDishController::class, 'store'])->name('store');
+            Route::patch('/{specialDish}', [SpecialDishController::class, 'update'])->whereNumber('specialDish')->name('update');
+            Route::delete('/{specialDish}', [SpecialDishController::class, 'destroy'])->whereNumber('specialDish')->name('destroy');
+        });
     });
 
     Route::get('reports/period', [ReportController::class, 'period'])

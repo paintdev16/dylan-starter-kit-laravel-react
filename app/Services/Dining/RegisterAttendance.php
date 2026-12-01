@@ -15,22 +15,42 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Validation\ValidationException;
 
 /**
- * @phpstan-type Item array{meal: string, menu_type: string, portions: int, unit_price_cents: ?int}
+ * @phpstan-type Item array{meal: string, menu_type: string, portions: int, unit_price_cents: ?int, dish_name?: ?string}
  */
 class RegisterAttendance
 {
+    public const EXTRA_SURCHARGE_THRESHOLD_PORTIONS = 2;
+
+    public const EXTRA_SURCHARGE_UNIT_CENTS = 100;
+
     public function __construct(private DiningLedger $ledger) {}
 
     /**
      * @param  list<Item>  $items
      * @return array{Attendance, bool}
      */
-    public function confirm(User $operator, string $key, int $pensionerId, string $source, array $items, int $tickets, ?string $pickup): array
-    {
-        $hash = hash('sha256', json_encode([$pensionerId, $source, $items, $tickets, $pickup], JSON_THROW_ON_ERROR));
+    public function confirm(
+        User $operator,
+        string $key,
+        int $pensionerId,
+        string $source,
+        array $items,
+        int $tickets,
+        ?string $pickup,
+        int $extraSurchargeCents = 0,
+    ): array {
+        $normalizedItems = array_map(static fn (array $item): array => [
+            'meal' => $item['meal'],
+            'menu_type' => $item['menu_type'],
+            'portions' => $item['portions'],
+            'unit_price_cents' => $item['unit_price_cents'],
+            'dish_name' => $item['dish_name'] ?? null,
+        ], $items);
+
+        $hash = hash('sha256', json_encode([$pensionerId, $source, $normalizedItems, $tickets, $pickup, $extraSurchargeCents], JSON_THROW_ON_ERROR));
 
         try {
-            return $this->ledger->write(function (DiningSetting $settings) use ($operator, $key, $pensionerId, $source, $items, $tickets, $pickup, $hash): array {
+            return $this->ledger->write(function (DiningSetting $settings) use ($operator, $key, $pensionerId, $source, $items, $tickets, $pickup, $extraSurchargeCents, $hash): array {
                 $existing = Attendance::query()->where('idempotency_key', $key)->first();
                 if ($existing !== null) {
                     return $this->resolveExisting($existing, $operator, $hash);
@@ -48,13 +68,25 @@ class RegisterAttendance
                     throw ValidationException::withMessages(['items' => 'Agrega al menos un consumo o un ticket físico.']);
                 }
 
+                $totalPortions = array_sum(array_column($items, 'portions'));
+                if ($extraSurchargeCents < 0 || ($extraSurchargeCents > 0 && ($totalPortions <= self::EXTRA_SURCHARGE_THRESHOLD_PORTIONS
+                    || $extraSurchargeCents !== ($totalPortions - self::EXTRA_SURCHARGE_THRESHOLD_PORTIONS) * self::EXTRA_SURCHARGE_UNIT_CENTS))) {
+                    throw ValidationException::withMessages([
+                        'extra_surcharge_cents' => 'El recargo por cantidad debe ser de S/ 1.00 por cada ración a partir de la tercera.',
+                    ]);
+                }
+
                 $session = $this->ledger->openSession();
                 if ($tickets > 0 && $session === null) {
                     throw new DiningConflictException('Abre Caja antes de recibir tickets.', 'attendance');
                 }
 
                 $details = $this->priceItems($settings, $items);
-                $consumption = array_sum(array_column($details, 'subtotal_cents'));
+                $itemsSubtotal = array_sum(array_column($details, 'subtotal_cents'));
+                if ($itemsSubtotal > PHP_INT_MAX - $extraSurchargeCents) {
+                    throw ValidationException::withMessages(['items' => 'El consumo excede el límite permitido.']);
+                }
+                $consumption = $itemsSubtotal + $extraSurchargeCents;
                 $credit = $tickets * $settings->ticket_value_cents;
                 $before = $pensioner->balance_cents;
                 $delta = $credit - $consumption;
@@ -81,6 +113,7 @@ class RegisterAttendance
                     'breakfasts' => $this->portions($details, MealType::Breakfast->value),
                     'lunches' => $this->portions($details, MealType::Lunch->value),
                     'consumption_cents' => $consumption,
+                    'extra_surcharge_cents' => $extraSurchargeCents,
                     'tickets_count' => $tickets,
                     'ticket_unit_cents' => $settings->ticket_value_cents,
                     'ticket_amount_cents' => $credit,
@@ -135,7 +168,7 @@ class RegisterAttendance
 
     /**
      * @param  list<Item>  $items
-     * @return list<array{meal: string, menu_type: string, portions: int, unit_price_cents: int, subtotal_cents: int}>
+     * @return list<array{meal: string, menu_type: string, dish_name: ?string, portions: int, unit_price_cents: int, subtotal_cents: int}>
      */
     private function priceItems(DiningSetting $settings, array $items): array
     {
@@ -149,7 +182,10 @@ class RegisterAttendance
             }
 
             $details[] = [
-                ...$item,
+                'meal' => $item['meal'],
+                'menu_type' => $item['menu_type'],
+                'dish_name' => $item['menu_type'] === MenuType::Special->value ? ($item['dish_name'] ?? null) : null,
+                'portions' => $item['portions'],
                 'unit_price_cents' => $price,
                 'subtotal_cents' => $item['portions'] * $price,
             ];
